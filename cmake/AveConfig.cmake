@@ -1,0 +1,92 @@
+include_guard(GLOBAL)
+
+# ---------------------------------------------------------------------------
+# Language
+# ---------------------------------------------------------------------------
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Debug CACHE STRING "Build type" FORCE)
+endif()
+
+# ---------------------------------------------------------------------------
+# Platform tag, used to locate src/vendor/lib/<tag>/
+# ---------------------------------------------------------------------------
+string(TOLOWER "${CMAKE_SYSTEM_NAME}" _ave_os)
+string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" _ave_arch)
+if(_ave_arch MATCHES "^(amd64|x86_64)$")
+    set(_ave_arch x86_64)
+elseif(_ave_arch MATCHES "^(arm64|aarch64)$")
+    set(_ave_arch aarch64)
+endif()
+set(AVE_OS_TAG "${_ave_os}-${_ave_arch}" CACHE STRING "Platform tag for src/vendor/lib/<tag>")
+set(AVE_VENDOR_DIR     "${PROJECT_SOURCE_DIR}/src/vendor")
+set(AVE_VENDOR_LIB_DIR "${AVE_VENDOR_DIR}/lib/${AVE_OS_TAG}")
+message(STATUS "Ave platform tag: ${AVE_OS_TAG}")
+
+# ---------------------------------------------------------------------------
+# Output directories
+# ---------------------------------------------------------------------------
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/lib")
+set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/lib")
+
+# ELF: look for shared libs next to the executable
+if(UNIX AND NOT APPLE)
+    set(CMAKE_BUILD_WITH_INSTALL_RPATH ON)
+    set(CMAKE_INSTALL_RPATH "$ORIGIN")
+endif()
+
+# ---------------------------------------------------------------------------
+# Options
+# ---------------------------------------------------------------------------
+option(AVE_WARNINGS_AS_ERRORS "Treat warnings as errors"    OFF)
+option(AVE_ASAN               "Build with AddressSanitizer" OFF)
+option(AVE_NO_RTTI            "Disable RTTI"                ON)
+option(AVE_OPENMP             "Link OpenMP"                 OFF)
+set(AVE_MARCH "" CACHE STRING "-march value, e.g. x86-64-v3 or native (empty = compiler default)")
+
+# ---------------------------------------------------------------------------
+# Flags for our own code (link PRIVATE from ave/game)
+# ---------------------------------------------------------------------------
+add_library(ave_options INTERFACE)
+add_library(ave::options ALIAS ave_options)
+
+if(MSVC)   # cl.exe and clang-cl
+    target_compile_options(ave_options INTERFACE /W4 /permissive- /Zc:__cplusplus /utf-8)
+    if(AVE_NO_RTTI)
+        target_compile_options(ave_options INTERFACE /GR-)
+    endif()
+    if(AVE_WARNINGS_AS_ERRORS)
+        target_compile_options(ave_options INTERFACE /WX)
+    endif()
+    if(AVE_ASAN)
+        target_compile_options(ave_options INTERFACE /fsanitize=address)
+    endif()
+    # /arch only knows SSE2/AVX/AVX2/AVX512, so AVE_MARCH is ignored here.
+else()     # GCC, Clang, MSYS2/MinGW
+    target_compile_options(ave_options INTERFACE -Wall -Wextra -Wpedantic)
+    if(AVE_NO_RTTI)
+        target_compile_options(ave_options INTERFACE -fno-rtti)
+    endif()
+    if(AVE_WARNINGS_AS_ERRORS)
+        target_compile_options(ave_options INTERFACE -Werror)
+    endif()
+    if(AVE_MARCH)
+        target_compile_options(ave_options INTERFACE -march=${AVE_MARCH})
+    endif()
+    target_compile_definitions(ave_options INTERFACE
+        $<$<CONFIG:Debug>:_GLIBCXX_ASSERTIONS>)
+    if(AVE_ASAN)
+        target_compile_options(ave_options INTERFACE -fsanitize=address -fno-omit-frame-pointer)
+        target_link_options   (ave_options INTERFACE -fsanitize=address)
+    endif()
+endif()
+
+if(AVE_OPENMP)
+    find_package(OpenMP REQUIRED)
+    target_link_libraries(ave_options INTERFACE OpenMP::OpenMP_CXX)
+endif()

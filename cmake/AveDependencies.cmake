@@ -1,0 +1,137 @@
+include_guard(GLOBAL)
+
+# ---------------------------------------------------------------------------
+# Vendored headers: anything dropped in src/vendor/include is available
+# project-wide, as a SYSTEM include (no warnings from third-party code).
+# ---------------------------------------------------------------------------
+add_library(ave_vendor_headers INTERFACE)
+add_library(ave::vendor_headers ALIAS ave_vendor_headers)
+target_include_directories(ave_vendor_headers SYSTEM INTERFACE "${AVE_VENDOR_DIR}/include")
+
+# ---------------------------------------------------------------------------
+# ave_use_library(<Target::name> [CONFIG <pkg>] [PKGCONFIG <module>] [LIB <names...>])
+#
+# Resolution order:
+#   1. vendored binary in src/vendor/lib/<os-tag>/   (explicit project choice wins)
+#   2. CMake config package                           (find_package CONFIG)
+#   3. pkg-config module
+# Never fatal; the caller checks the targets afterwards.
+# ---------------------------------------------------------------------------
+function(ave_use_library target)
+    cmake_parse_arguments(PARSE_ARGV 1 ARG "" "CONFIG;PKGCONFIG" "LIB")
+    if(TARGET ${target})
+        return()
+    endif()
+    string(MAKE_C_IDENTIFIER "${target}" id)
+
+    if(ARG_LIB)
+        unset(AVE_VENDORED_${id} CACHE)     # re-scan every configure
+        find_library(AVE_VENDORED_${id}
+            NAMES ${ARG_LIB}
+            PATHS "${AVE_VENDOR_LIB_DIR}"
+            NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)   # don't re-root under a cross sysroot
+        if(AVE_VENDORED_${id})
+            add_library(${target} UNKNOWN IMPORTED)
+            set_target_properties(${target} PROPERTIES IMPORTED_LOCATION "${AVE_VENDORED_${id}}")
+            target_link_libraries(${target} INTERFACE ave_vendor_headers)
+            message(STATUS "  ${target}: vendored (${AVE_VENDORED_${id}})")
+            return()
+        endif()
+    endif()
+
+    if(ARG_CONFIG)
+        find_package(${ARG_CONFIG} CONFIG QUIET)
+        if(TARGET ${target})
+            message(STATUS "  ${target}: system (CMake config)")
+            return()
+        endif()
+    endif()
+
+    if(ARG_PKGCONFIG)
+        find_package(PkgConfig QUIET)
+        if(PkgConfig_FOUND)
+            pkg_check_modules(AVE_PC_${id} QUIET IMPORTED_TARGET ${ARG_PKGCONFIG})
+            if(TARGET PkgConfig::AVE_PC_${id})
+                add_library(${target} INTERFACE IMPORTED)
+                target_link_libraries(${target} INTERFACE PkgConfig::AVE_PC_${id})
+                message(STATUS "  ${target}: system (pkg-config)")
+                return()
+            endif()
+        endif()
+    endif()
+endfunction()
+
+# ---------------------------------------------------------------------------
+# Engine dependencies
+# ---------------------------------------------------------------------------
+message(STATUS "Resolving dependencies (vendored dir: ${AVE_VENDOR_LIB_DIR})")
+
+ave_use_library(SDL3::SDL3     CONFIG SDL3   PKGCONFIG sdl3    LIB SDL3)
+ave_use_library(Opus::opus     CONFIG Opus   PKGCONFIG opus    LIB opus)
+ave_use_library(Ogg::ogg       CONFIG Ogg    PKGCONFIG ogg     LIB ogg)
+ave_use_library(OpenAL::OpenAL CONFIG OpenAL PKGCONFIG openal  LIB OpenAL32 openal soft_oal)
+ave_use_library(WebP::webp     CONFIG WebP   PKGCONFIG libwebp LIB webp libwebp)
+ave_use_library(Lua::Lua                     PKGCONFIG lua5.4  LIB lua lua54 lua5.4)
+
+# Lua: last resort is CMake's FindLua module, which gives variables, not a target.
+if(NOT TARGET Lua::Lua)
+    find_package(Lua QUIET)
+    if(LUA_FOUND OR Lua_FOUND)
+        add_library(Lua::Lua INTERFACE IMPORTED)
+        set_target_properties(Lua::Lua PROPERTIES
+            INTERFACE_INCLUDE_DIRECTORIES "${LUA_INCLUDE_DIR}"
+            INTERFACE_LINK_LIBRARIES      "${LUA_LIBRARIES}")
+        message(STATUS "  Lua::Lua: system (FindLua)")
+    endif()
+endif()
+
+set(_ave_required SDL3::SDL3 Opus::opus Ogg::ogg OpenAL::OpenAL WebP::webp Lua::Lua)
+set(_ave_missing "")
+foreach(_t IN LISTS _ave_required)
+    if(NOT TARGET ${_t})
+        list(APPEND _ave_missing ${_t})
+    endif()
+endforeach()
+if(_ave_missing)
+    message(FATAL_ERROR
+        "Missing dependencies: ${_ave_missing}\n"
+        "Install them system-wide, or place the binaries in ${AVE_VENDOR_LIB_DIR}")
+endif()
+
+# ---------------------------------------------------------------------------
+# wgpu-native (optional until you add it)
+#   expected: src/vendor/lib/<os-tag>/libwgpu_native.{lib,a}
+#   headers:  src/vendor/include/webgpu/{webgpu.h,wgpu.h}
+# ---------------------------------------------------------------------------
+option(AVE_REQUIRE_WGPU "Fail configuration if wgpu-native is missing" OFF)
+option(AVE_WGPU_STATIC  "wgpu-native library is a static archive (needs OS libs)" ON)
+
+unset(AVE_WGPU_LIBRARY CACHE)
+find_library(AVE_WGPU_LIBRARY
+    NAMES wgpu_native libwgpu_native.lib
+    PATHS "${AVE_VENDOR_LIB_DIR}"
+    NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
+
+if(AVE_WGPU_LIBRARY)
+    add_library(wgpu::native UNKNOWN IMPORTED)
+    set_target_properties(wgpu::native PROPERTIES IMPORTED_LOCATION "${AVE_WGPU_LIBRARY}")
+    target_link_libraries(wgpu::native INTERFACE ave_vendor_headers)
+    target_include_directories(wgpu::native SYSTEM INTERFACE "${AVE_VENDOR_DIR}/include/webgpu")
+    target_compile_definitions(wgpu::native INTERFACE AVE_HAS_WGPU=1)
+    if(AVE_WGPU_STATIC)
+        if(WIN32)
+            target_link_libraries(wgpu::native INTERFACE
+                d3dcompiler ws2_32 userenv bcrypt ntdll opengl32 propsys runtimeobject)
+        elseif(APPLE)
+            target_link_libraries(wgpu::native INTERFACE
+                "-framework Metal" "-framework QuartzCore")
+        elseif(UNIX)
+            target_link_libraries(wgpu::native INTERFACE dl pthread m)
+        endif()
+    endif()
+    message(STATUS "  wgpu::native: vendored (${AVE_WGPU_LIBRARY})")
+elseif(AVE_REQUIRE_WGPU)
+    message(FATAL_ERROR "wgpu-native not found in ${AVE_VENDOR_LIB_DIR}")
+else()
+    message(STATUS "  wgpu::native: not found (building without it)")
+endif()
