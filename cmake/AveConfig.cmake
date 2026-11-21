@@ -41,6 +41,30 @@ if(UNIX AND NOT APPLE)
 endif()
 
 # ---------------------------------------------------------------------------
+# macOS + Homebrew: make keg-only formulae (openal-soft) discoverable
+# ---------------------------------------------------------------------------
+if(APPLE)
+    find_program(AVE_BREW brew)
+    if(AVE_BREW)
+        execute_process(COMMAND "${AVE_BREW}" --prefix
+            OUTPUT_VARIABLE _ave_brew_prefix
+            OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+        if(_ave_brew_prefix)
+            list(APPEND CMAKE_PREFIX_PATH "${_ave_brew_prefix}")
+        endif()
+
+        execute_process(COMMAND "${AVE_BREW}" --prefix openal-soft
+            OUTPUT_VARIABLE _ave_oal_prefix
+            OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+        if(_ave_oal_prefix AND EXISTS "${_ave_oal_prefix}")
+            list(APPEND CMAKE_PREFIX_PATH "${_ave_oal_prefix}")
+            set(ENV{PKG_CONFIG_PATH}
+                "${_ave_oal_prefix}/lib/pkgconfig:$ENV{PKG_CONFIG_PATH}")
+        endif()
+    endif()
+endif()
+
+# ---------------------------------------------------------------------------
 # Options
 # ---------------------------------------------------------------------------
 option(AVE_WARNINGS_AS_ERRORS "Treat warnings as errors"    OFF)
