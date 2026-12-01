@@ -7,18 +7,19 @@ add_library(ave::ave ALIAS ave)
 target_include_directories(ave PUBLIC "${PROJECT_SOURCE_DIR}/src")
 
 target_link_libraries(ave
-    PUBLIC
-        ave::vendor_headers
-        SDL3::SDL3
-        Lua::Lua
-    PRIVATE
-        ave::options
-        Opus::opus
-        Ogg::ogg
-        OpenAL::OpenAL
-        WebP::webp
+  PUBLIC
+    ave::vendor_headers
+    SDL3::SDL3
+    Lua::Lua
+    absl::flat_hash_map
+  PRIVATE
+    ave::options
+    Opus::opus
+    Ogg::ogg
+    OpenAL::OpenAL
+    WebP::webp
 )
 
 if(TARGET wgpu::native)
-    target_link_libraries(ave PUBLIC wgpu::native)
+  target_link_libraries(ave PUBLIC wgpu::native)
 endif()

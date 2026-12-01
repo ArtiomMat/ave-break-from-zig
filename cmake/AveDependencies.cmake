@@ -9,6 +9,32 @@ add_library(ave::vendor_headers ALIAS ave_vendor_headers)
 target_include_directories(ave_vendor_headers SYSTEM INTERFACE "${AVE_VENDOR_DIR}/include")
 
 # ---------------------------------------------------------------------------
+# Abseil (absl::flat_hash_map & friends), fetched at configure time.
+# FIND_PACKAGE_ARGS makes FetchContent try a system Abseil first and only
+# download if find_package(absl CONFIG) fails.
+# ---------------------------------------------------------------------------
+include(FetchContent)
+
+set(ABSL_PROPAGATE_CXX_STD ON  CACHE BOOL "" FORCE)  # inherit our CMAKE_CXX_STANDARD
+set(ABSL_BUILD_TESTING     OFF CACHE BOOL "" FORCE)  # no gtest / absl tests
+set(ABSL_ENABLE_INSTALL    OFF CACHE BOOL "" FORCE)  # don't pollute our install rules
+set(BUILD_TESTING          OFF CACHE BOOL "" FORCE)
+
+FetchContent_Declare(
+    abseil
+    URL      https://github.com/abseil/abseil-cpp/archive/refs/tags/20260526.0.tar.gz
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    SYSTEM
+    EXCLUDE_FROM_ALL
+    FIND_PACKAGE_ARGS NAMES absl CONFIG
+)
+FetchContent_MakeAvailable(abseil)
+
+if(TARGET absl::flat_hash_map)
+  message(STATUS "  absl::flat_hash_map: available")
+endif()
+
+# ---------------------------------------------------------------------------
 # ave_use_library(<Target::name> [CONFIG <pkg>] [PKGCONFIG <module>] [LIB <names...>])
 #
 # Resolution order:
@@ -18,47 +44,47 @@ target_include_directories(ave_vendor_headers SYSTEM INTERFACE "${AVE_VENDOR_DIR
 # Never fatal; the caller checks the targets afterwards.
 # ---------------------------------------------------------------------------
 function(ave_use_library target)
-    cmake_parse_arguments(PARSE_ARGV 1 ARG "" "CONFIG;PKGCONFIG" "LIB")
-    if(TARGET ${target})
-        return()
-    endif()
-    string(MAKE_C_IDENTIFIER "${target}" id)
+  cmake_parse_arguments(PARSE_ARGV 1 ARG "" "CONFIG;PKGCONFIG" "LIB")
+  if(TARGET ${target})
+    return()
+  endif()
+  string(MAKE_C_IDENTIFIER "${target}" id)
 
-    if(ARG_LIB)
-        unset(AVE_VENDORED_${id} CACHE)     # re-scan every configure
-        find_library(AVE_VENDORED_${id}
+  if(ARG_LIB)
+    unset(AVE_VENDORED_${id} CACHE)     # re-scan every configure
+    find_library(AVE_VENDORED_${id}
             NAMES ${ARG_LIB}
             PATHS "${AVE_VENDOR_LIB_DIR}"
             NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)   # don't re-root under a cross sysroot
-        if(AVE_VENDORED_${id})
-            add_library(${target} UNKNOWN IMPORTED)
-            set_target_properties(${target} PROPERTIES IMPORTED_LOCATION "${AVE_VENDORED_${id}}")
-            target_link_libraries(${target} INTERFACE ave_vendor_headers)
-            message(STATUS "  ${target}: vendored (${AVE_VENDORED_${id}})")
-            return()
-        endif()
+    if(AVE_VENDORED_${id})
+      add_library(${target} UNKNOWN IMPORTED)
+      set_target_properties(${target} PROPERTIES IMPORTED_LOCATION "${AVE_VENDORED_${id}}")
+      target_link_libraries(${target} INTERFACE ave_vendor_headers)
+      message(STATUS "  ${target}: vendored (${AVE_VENDORED_${id}})")
+      return()
     endif()
+  endif()
 
-    if(ARG_CONFIG)
-        find_package(${ARG_CONFIG} CONFIG QUIET)
-        if(TARGET ${target})
-            message(STATUS "  ${target}: system (CMake config)")
-            return()
-        endif()
+  if(ARG_CONFIG)
+    find_package(${ARG_CONFIG} CONFIG QUIET)
+    if(TARGET ${target})
+      message(STATUS "  ${target}: system (CMake config)")
+      return()
     endif()
+  endif()
 
-    if(ARG_PKGCONFIG)
-        find_package(PkgConfig QUIET)
-        if(PkgConfig_FOUND)
-            pkg_check_modules(AVE_PC_${id} QUIET IMPORTED_TARGET ${ARG_PKGCONFIG})
-            if(TARGET PkgConfig::AVE_PC_${id})
-                add_library(${target} INTERFACE IMPORTED)
-                target_link_libraries(${target} INTERFACE PkgConfig::AVE_PC_${id})
-                message(STATUS "  ${target}: system (pkg-config)")
-                return()
-            endif()
-        endif()
+  if(ARG_PKGCONFIG)
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+      pkg_check_modules(AVE_PC_${id} QUIET IMPORTED_TARGET ${ARG_PKGCONFIG})
+      if(TARGET PkgConfig::AVE_PC_${id})
+        add_library(${target} INTERFACE IMPORTED)
+        target_link_libraries(${target} INTERFACE PkgConfig::AVE_PC_${id})
+        message(STATUS "  ${target}: system (pkg-config)")
+        return()
+      endif()
     endif()
+  endif()
 endfunction()
 
 # ---------------------------------------------------------------------------
@@ -75,25 +101,26 @@ ave_use_library(Lua::Lua                     PKGCONFIG lua5.4  LIB lua lua54 lua
 
 # Lua: last resort is CMake's FindLua module, which gives variables, not a target.
 if(NOT TARGET Lua::Lua)
-    find_package(Lua QUIET)
-    if(LUA_FOUND OR Lua_FOUND)
-        add_library(Lua::Lua INTERFACE IMPORTED)
-        set_target_properties(Lua::Lua PROPERTIES
+  find_package(Lua QUIET)
+  if(LUA_FOUND OR Lua_FOUND)
+    add_library(Lua::Lua INTERFACE IMPORTED)
+    set_target_properties(Lua::Lua PROPERTIES
             INTERFACE_INCLUDE_DIRECTORIES "${LUA_INCLUDE_DIR}"
             INTERFACE_LINK_LIBRARIES      "${LUA_LIBRARIES}")
-        message(STATUS "  Lua::Lua: system (FindLua)")
-    endif()
+    message(STATUS "  Lua::Lua: system (FindLua)")
+  endif()
 endif()
 
-set(_ave_required SDL3::SDL3 Opus::opus Ogg::ogg OpenAL::OpenAL WebP::webp Lua::Lua)
+set(_ave_required SDL3::SDL3 Opus::opus Ogg::ogg OpenAL::OpenAL WebP::webp Lua::Lua
+                  absl::flat_hash_map)
 set(_ave_missing "")
 foreach(_t IN LISTS _ave_required)
-    if(NOT TARGET ${_t})
-        list(APPEND _ave_missing ${_t})
-    endif()
+  if(NOT TARGET ${_t})
+    list(APPEND _ave_missing ${_t})
+  endif()
 endforeach()
 if(_ave_missing)
-    message(FATAL_ERROR
+  message(FATAL_ERROR
         "Missing dependencies: ${_ave_missing}\n"
         "Install them system-wide, or place the binaries in ${AVE_VENDOR_LIB_DIR}")
 endif()
@@ -113,25 +140,25 @@ find_library(AVE_WGPU_LIBRARY
     NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
 
 if(AVE_WGPU_LIBRARY)
-    add_library(wgpu::native UNKNOWN IMPORTED)
-    set_target_properties(wgpu::native PROPERTIES IMPORTED_LOCATION "${AVE_WGPU_LIBRARY}")
-    target_link_libraries(wgpu::native INTERFACE ave_vendor_headers)
-    target_include_directories(wgpu::native SYSTEM INTERFACE "${AVE_VENDOR_DIR}/include/webgpu")
-    target_compile_definitions(wgpu::native INTERFACE AVE_HAS_WGPU=1)
-    if(AVE_WGPU_STATIC)
-        if(WIN32)
-            target_link_libraries(wgpu::native INTERFACE
+  add_library(wgpu::native UNKNOWN IMPORTED)
+  set_target_properties(wgpu::native PROPERTIES IMPORTED_LOCATION "${AVE_WGPU_LIBRARY}")
+  target_link_libraries(wgpu::native INTERFACE ave_vendor_headers)
+  target_include_directories(wgpu::native SYSTEM INTERFACE "${AVE_VENDOR_DIR}/include/webgpu")
+  target_compile_definitions(wgpu::native INTERFACE AVE_HAS_WGPU=1)
+  if(AVE_WGPU_STATIC)
+    if(WIN32)
+      target_link_libraries(wgpu::native INTERFACE
                 d3dcompiler ws2_32 userenv bcrypt ntdll opengl32 propsys runtimeobject)
-        elseif(APPLE)
-            target_link_libraries(wgpu::native INTERFACE
+    elseif(APPLE)
+      target_link_libraries(wgpu::native INTERFACE
                 "-framework Metal" "-framework QuartzCore")
-        elseif(UNIX)
-            target_link_libraries(wgpu::native INTERFACE dl pthread m)
-        endif()
+    elseif(UNIX)
+      target_link_libraries(wgpu::native INTERFACE dl pthread m)
     endif()
-    message(STATUS "  wgpu::native: vendored (${AVE_WGPU_LIBRARY})")
+  endif()
+  message(STATUS "  wgpu::native: vendored (${AVE_WGPU_LIBRARY})")
 elseif(AVE_REQUIRE_WGPU)
-    message(FATAL_ERROR "wgpu-native not found in ${AVE_VENDOR_LIB_DIR}")
+  message(FATAL_ERROR "wgpu-native not found in ${AVE_VENDOR_LIB_DIR}")
 else()
-    message(STATUS "  wgpu::native: not found (building without it)")
+  message(STATUS "  wgpu::native: not found (building without it)")
 endif()
