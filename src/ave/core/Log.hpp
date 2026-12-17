@@ -1,11 +1,21 @@
 #pragma once
 
+#include "FixedString.hpp"
+
 #include <format>
 #include <source_location>
+#include <string_view>
 
-namespace ave::core {
+namespace ave::core
+{
 
-enum class LogLevel {
+/**
+ * Private namespace for our shenaingans.
+ */
+namespace log_
+{
+enum class Level
+{
   Fatal = 10,
   Error = 20,
   Warn = 30,
@@ -13,67 +23,55 @@ enum class LogLevel {
   Debug = 50,
 };
 
-struct SourceLocation {
-  size_t line;
-  std::string_view path;
-  std::string_view function;
-
-  static consteval SourceLocation GetCurrent(
-      const std::source_location &loc = std::source_location::current()) {
-    std::string_view name = loc.function_name();
-
-    // Strip return type: find last space before the '('
-    auto paren = name.find('(');
-    auto prefix = name.substr(0, paren);
-    auto last_space = prefix.rfind(' ');
-    if (last_space != std::string_view::npos)
-      prefix = prefix.substr(last_space + 1);
-
-    return SourceLocation{
-        .line = loc.line(),
-        .path = loc.file_name(),
-        .function = prefix,
-    };
-  }
+struct Packet
+{
+  std::string_view scope;
+  Level level;
+  /** Can be temporary. */
+  std::string_view message;
 };
+}  // namespace log_
+
+using LogLevel = log_::Level;
 
 // Helper macro that is #undef-ed later.
-#define MAKE_FUNCTION(NAME, LEVEL)                                             \
-  template <typename... Args>                                                  \
-  void NAME(std::format_string<Args...> fmt, Args &&...args) {                 \
-    return Write(LogLevel::LEVEL,                                              \
-                 std::format(fmt, std::forward<Args>(args)...));               \
+#define MAKE_FUNCTION(LEVEL_NAME)                                                                  \
+  template <typename... Args>                                                                      \
+  void LEVEL_NAME(std::format_string<Args...> fmt, Args&&... args)                                 \
+  {                                                                                                \
+    if (kLogLevelFilter && LogLevel::LEVEL_NAME > *kLogLevelFilter)                                \
+      return;                                                                                      \
+    return LogHandler(                                                                             \
+      log_::Packet{                                                                                \
+        kScopeName.value, LogLevel::LEVEL_NAME, std::format(fmt, std::forward<Args>(args)...)      \
+      }                                                                                            \
+    );                                                                                             \
   }
 
-/**
- * Logging entry.
- * Upon construction it captures `std::source_location::current()` on debug
- * builds.
- *
- * From there you can call any of the actual log functions.
- */
-class Log {
+void LogHandler(log_::Packet&& packet);
+
+constexpr std::optional<LogLevel> kLogLevelFilter = std::nullopt;
+
+template <FixedString kScopeName>
+class ScopedLog
+{
 public:
-  Log(SourceLocation loc = SourceLocation::GetCurrent()) : m_loc(loc) {}
-
+  ScopedLog() = default;
   // Pinned to its scope intentionally.
-  Log(const Log&) = delete;
-  Log& operator=(const Log&) = delete;
-  Log(Log&&) = delete;
-  Log& operator=(Log&&) = delete;
+  ScopedLog(const ScopedLog&) = delete;
+  ScopedLog& operator=(const ScopedLog&) = delete;
+  ScopedLog(ScopedLog&&) = delete;
+  ScopedLog& operator=(ScopedLog&&) = delete;
 
-  MAKE_FUNCTION(Debug, Debug);
-  MAKE_FUNCTION(Info, Info);
-  MAKE_FUNCTION(Warn, Warn);
-  MAKE_FUNCTION(Error, Error);
-  MAKE_FUNCTION(Fatal, Fatal);
-
-private:
-  void Write(LogLevel level, std::string_view str);
-
-  SourceLocation m_loc;
+  MAKE_FUNCTION(Debug);
+  MAKE_FUNCTION(Info);
+  MAKE_FUNCTION(Warn);
+  MAKE_FUNCTION(Error);
+  MAKE_FUNCTION(Fatal);
 };
 
 #undef MAKE_FUNCTION
 
-} // namespace ave::core
+using Log = ScopedLog<"">;
+
+}  // namespace ave::core

@@ -1,0 +1,55 @@
+[
+  {
+    "label": "Debug game",
+    "env":{
+      "LSAN_OPTIONS": "verbosity=1:log_threads=1"
+    },
+    "adapter": "CodeLLDB",
+    "request": "launch",
+    "program": "$ZED_WORKTREE_ROOT/build/linux-debug/bin/game",
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "build": {
+      "command": "cmake",
+      "args": ["--build", "build/linux-debug"],
+      "cwd": "$ZED_WORKTREE_ROOT"
+    }
+  },
+  {
+    "label": "Debug all tests",
+    "env":{
+      "LSAN_OPTIONS": "verbosity=1:log_threads=1"
+    },
+    "adapter": "CodeLLDB",
+    "request": "launch",
+    "program": "$ZED_WORKTREE_ROOT/build/linux-debug/bin/test_ave",
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "args": ["--gtest_filter=DynamicBitSet.DefaultConstructedIsEmpty"],
+    "build": {
+      "command": "cmake",
+      "args": ["--build", "build/linux-debug"],
+      "cwd": "$ZED_WORKTREE_ROOT"
+    }
+  },
+  {
+    "label": "Debug single test",
+    "env":{
+      "LSAN_OPTIONS": "verbosity=1:log_threads=1"
+    },
+    "adapter": "CodeLLDB",
+    "request": "launch",
+    "program": "$ZED_WORKTREE_ROOT/build/linux-debug/bin/test_ave",
+    "args": ["--gtest_filter=DynamicBitSet.DefaultConstructedIsEmpty"],
+    "cwd": "$ZED_WORKTREE_ROOT"
+  },
+  {
+    "label": "Debug single test (GDB)",
+    "env":{
+      "LSAN_OPTIONS": "verbosity=1:log_threads=1"
+    },
+    "adapter": "GDB",
+    "request": "launch",
+    "program": "$ZED_WORKTREE_ROOT/build/linux-debug/bin/test_ave",
+    "args": ["--gtest_filter=DynamicBitSet.DefaultConstructedIsEmpty"],
+    "cwd": "$ZED_WORKTREE_ROOT"
+  }
+]

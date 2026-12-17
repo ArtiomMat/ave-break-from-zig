@@ -1,9 +1,11 @@
 #pragma once
 
-#include <cstddef>
+#include "ave/mem/GenBitSet.hpp"
 
-namespace ave::ecs {
-struct Entity {
-  size_t genBit;
+namespace ave::ecs
+{
+struct Entity
+{
+  mem::GenBit genBit;
 };
-} // namespace ave::ecs
+}  // namespace ave::ecs

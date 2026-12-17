@@ -6,7 +6,8 @@ include_guard(GLOBAL)
 # ---------------------------------------------------------------------------
 add_library(ave_vendor_headers INTERFACE)
 add_library(ave::vendor_headers ALIAS ave_vendor_headers)
-target_include_directories(ave_vendor_headers SYSTEM INTERFACE "${AVE_VENDOR_DIR}/include")
+target_include_directories(ave_vendor_headers SYSTEM INTERFACE
+                           "${AVE_VENDOR_DIR}/include")
 
 # ---------------------------------------------------------------------------
 # Abseil (absl::flat_hash_map & friends), fetched at configure time.
@@ -32,6 +33,66 @@ FetchContent_MakeAvailable(abseil)
 
 if(TARGET absl::flat_hash_map)
   message(STATUS "  absl::flat_hash_map: available")
+endif()
+
+# ---------------------------------------------------------------------------
+# GoogleTest (gtest + gmock), only when building tests.
+# Same pattern as Abseil: system package first, download if not found.
+# Provides GTest::gtest, GTest::gtest_main, GTest::gmock, GTest::gmock_main.
+# ---------------------------------------------------------------------------
+option(AVE_BUILD_TESTS "Build unit tests (fetches GoogleTest if not installed)" ON)
+
+if(AVE_BUILD_TESTS)
+  set(INSTALL_GTEST          OFF CACHE BOOL "" FORCE)  # don't pollute our install rules
+  set(BUILD_GMOCK            ON  CACHE BOOL "" FORCE)
+  set(gtest_force_shared_crt ON  CACHE BOOL "" FORCE)  # MSVC: match our /MD runtime
+
+  FetchContent_Declare(
+      googletest
+      URL      https://github.com/google/googletest/releases/download/v1.17.0/googletest-1.17.0.tar.gz
+      URL_HASH SHA256=65fab701d9829d38cb77c14acdc431d2108bfdbf8979e40eb8ae567edf10b27c
+      DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+      SYSTEM
+      EXCLUDE_FROM_ALL
+      FIND_PACKAGE_ARGS NAMES GTest CONFIG
+  )
+  FetchContent_MakeAvailable(googletest)
+
+  if(TARGET GTest::gtest_main)
+    message(STATUS "  GTest::gtest_main: available")
+  else()
+    message(FATAL_ERROR "AVE_BUILD_TESTS is ON but GoogleTest could not be resolved")
+  endif()
+
+  include(GoogleTest)   # gtest_discover_tests()
+  enable_testing()
+#
+#   # -------------------------------------------------------------------------
+#   # ave::test_deps: everything a test executable needs (gtest, gmock, main).
+#   # -------------------------------------------------------------------------
+#   add_library(ave_test_deps INTERFACE)
+#   add_library(ave::test_deps ALIAS ave_test_deps)
+#   target_link_libraries(ave_test_deps INTERFACE
+#                         GTest::gtest_main GTest::gmock
+#                         absl::flat_hash_map)   # tests see the same deps as the engine
+#
+#   # -------------------------------------------------------------------------
+#   # ave_add_test(<name> SOURCES <files...> [LIBS <targets...>])
+#   #
+#   # Builds a test executable linked against ave::test_deps (+ LIBS), and
+#   # registers each TEST()/TEST_F() with CTest via gtest_discover_tests.
+#   #   ave_add_test(ave_core_tests SOURCES core/test_math.cpp LIBS ave_core)
+#   # -------------------------------------------------------------------------
+#   function(ave_add_test name)
+#     cmake_parse_arguments(PARSE_ARGV 1 ARG "" "" "SOURCES;LIBS")
+#     if(NOT ARG_SOURCES)
+#       message(FATAL_ERROR "ave_add_test(${name}): SOURCES is required")
+#     endif()
+#     add_executable(${name} ${ARG_SOURCES})
+#     target_link_libraries(${name} PRIVATE ave::test_deps ${ARG_LIBS})
+#     gtest_discover_tests(${name} DISCOVERY_MODE PRE_TEST)  # don't run exe at build time
+#     set_target_properties(${name} PROPERTIES FOLDER "tests")
+#   endfunction()
 endif()
 
 # ---------------------------------------------------------------------------
