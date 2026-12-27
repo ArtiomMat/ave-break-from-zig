@@ -66,33 +66,33 @@ if(AVE_BUILD_TESTS)
 
   include(GoogleTest)   # gtest_discover_tests()
   enable_testing()
-#
-#   # -------------------------------------------------------------------------
-#   # ave::test_deps: everything a test executable needs (gtest, gmock, main).
-#   # -------------------------------------------------------------------------
-#   add_library(ave_test_deps INTERFACE)
-#   add_library(ave::test_deps ALIAS ave_test_deps)
-#   target_link_libraries(ave_test_deps INTERFACE
-#                         GTest::gtest_main GTest::gmock
-#                         absl::flat_hash_map)   # tests see the same deps as the engine
-#
-#   # -------------------------------------------------------------------------
-#   # ave_add_test(<name> SOURCES <files...> [LIBS <targets...>])
-#   #
-#   # Builds a test executable linked against ave::test_deps (+ LIBS), and
-#   # registers each TEST()/TEST_F() with CTest via gtest_discover_tests.
-#   #   ave_add_test(ave_core_tests SOURCES core/test_math.cpp LIBS ave_core)
-#   # -------------------------------------------------------------------------
-#   function(ave_add_test name)
-#     cmake_parse_arguments(PARSE_ARGV 1 ARG "" "" "SOURCES;LIBS")
-#     if(NOT ARG_SOURCES)
-#       message(FATAL_ERROR "ave_add_test(${name}): SOURCES is required")
-#     endif()
-#     add_executable(${name} ${ARG_SOURCES})
-#     target_link_libraries(${name} PRIVATE ave::test_deps ${ARG_LIBS})
-#     gtest_discover_tests(${name} DISCOVERY_MODE PRE_TEST)  # don't run exe at build time
-#     set_target_properties(${name} PROPERTIES FOLDER "tests")
-#   endfunction()
+  #
+  #   # -------------------------------------------------------------------------
+  #   # ave::test_deps: everything a test executable needs (gtest, gmock, main).
+  #   # -------------------------------------------------------------------------
+  #   add_library(ave_test_deps INTERFACE)
+  #   add_library(ave::test_deps ALIAS ave_test_deps)
+  #   target_link_libraries(ave_test_deps INTERFACE
+  #                         GTest::gtest_main GTest::gmock
+  #                         absl::flat_hash_map)   # tests see the same deps as the engine
+  #
+  #   # -------------------------------------------------------------------------
+  #   # ave_add_test(<name> SOURCES <files...> [LIBS <targets...>])
+  #   #
+  #   # Builds a test executable linked against ave::test_deps (+ LIBS), and
+  #   # registers each TEST()/TEST_F() with CTest via gtest_discover_tests.
+  #   #   ave_add_test(ave_core_tests SOURCES core/test_math.cpp LIBS ave_core)
+  #   # -------------------------------------------------------------------------
+  #   function(ave_add_test name)
+  #     cmake_parse_arguments(PARSE_ARGV 1 ARG "" "" "SOURCES;LIBS")
+  #     if(NOT ARG_SOURCES)
+  #       message(FATAL_ERROR "ave_add_test(${name}): SOURCES is required")
+  #     endif()
+  #     add_executable(${name} ${ARG_SOURCES})
+  #     target_link_libraries(${name} PRIVATE ave::test_deps ${ARG_LIBS})
+  #     gtest_discover_tests(${name} DISCOVERY_MODE PRE_TEST)  # don't run exe at build time
+  #     set_target_properties(${name} PROPERTIES FOLDER "tests")
+  #   endfunction()
 endif()
 
 # ---------------------------------------------------------------------------
@@ -187,39 +187,64 @@ if(_ave_missing)
 endif()
 
 # ---------------------------------------------------------------------------
-# wgpu-native (optional until you add it)
-#   expected: src/vendor/lib/<os-tag>/libwgpu_native.{lib,a}
-#   headers:  src/vendor/include/webgpu/{webgpu.h,wgpu.h}
+# Vulkan (via Vulkan Loader; future-proof for macOS + KosmicKrisp ICD)
+#
+# On macOS, we link against the Vulkan Loader (libvulkan.dylib from Homebrew
+# or the LunarG SDK), NOT directly against a driver/ICD. At runtime, the
+# loader selects KosmicKrisp via its ICD manifest (VK_DRIVER_FILES).
 # ---------------------------------------------------------------------------
-option(AVE_REQUIRE_WGPU "Fail configuration if wgpu-native is missing" OFF)
-option(AVE_WGPU_STATIC  "wgpu-native library is a static archive (needs OS libs)" ON)
+option(AVE_REQUIRE_VULKAN "Fail configuration if Vulkan is missing" ON)
+option(AVE_VULKAN_USE_VOLK "Use vendored volk meta-loader instead of linking libvulkan directly" OFF)
 
-unset(AVE_WGPU_LIBRARY CACHE)
-find_library(AVE_WGPU_LIBRARY
-    NAMES wgpu_native libwgpu_native.lib
-    PATHS "${AVE_VENDOR_LIB_DIR}"
-    NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
+# Try to find system Vulkan SDK / headers + loader
+find_package(Vulkan QUIET)
 
-if(AVE_WGPU_LIBRARY)
-  add_library(wgpu::native UNKNOWN IMPORTED)
-  set_target_properties(wgpu::native PROPERTIES IMPORTED_LOCATION "${AVE_WGPU_LIBRARY}")
-  target_link_libraries(wgpu::native INTERFACE ave_vendor_headers)
-  target_include_directories(wgpu::native SYSTEM INTERFACE "${AVE_VENDOR_DIR}/include/webgpu")
-  target_compile_definitions(wgpu::native INTERFACE AVE_HAS_WGPU=1)
-  if(AVE_WGPU_STATIC)
-    if(WIN32)
-      target_link_libraries(wgpu::native INTERFACE
-                d3dcompiler ws2_32 userenv bcrypt ntdll opengl32 propsys runtimeobject)
-    elseif(APPLE)
-      target_link_libraries(wgpu::native INTERFACE
-                "-framework Metal" "-framework QuartzCore")
-    elseif(UNIX)
-      target_link_libraries(wgpu::native INTERFACE dl pthread m)
-    endif()
+# Create an umbrella interface target so engine code just links `ave::vulkan`
+add_library(ave_vulkan INTERFACE)
+add_library(ave::vulkan ALIAS ave_vulkan)
+
+if(Vulkan_FOUND OR TARGET Vulkan::Headers)
+  if(AVE_NO_EXCEPTIONS)
+    target_compile_definitions(ave_options INTERFACE
+      VULKAN_HPP_NO_EXCEPTIONS
+    )
   endif()
-  message(STATUS "  wgpu::native: vendored (${AVE_WGPU_LIBRARY})")
-elseif(AVE_REQUIRE_WGPU)
-  message(FATAL_ERROR "wgpu-native not found in ${AVE_VENDOR_LIB_DIR}")
+
+  if(AVE_VULKAN_USE_VOLK)
+    # Using volk: only need Vulkan headers, no direct link to vulkan-1 / libvulkan
+    if(TARGET Vulkan::Headers)
+      target_link_libraries(ave_vulkan INTERFACE Vulkan::Headers)
+    else()
+      target_include_directories(ave_vulkan SYSTEM INTERFACE ${Vulkan_INCLUDE_DIRS})
+    endif()
+    target_compile_definitions(ave_vulkan INTERFACE AVE_VULKAN_USE_VOLK=1)
+    message(STATUS "  ave::vulkan: headers only (volk meta-loader enabled)")
+  else()
+    target_link_libraries(ave_vulkan INTERFACE Vulkan::Vulkan)
+    message(STATUS "  ave::vulkan: Vulkan::Vulkan (${Vulkan_LIBRARIES})")
+  endif()
+
+  target_compile_definitions(ave_vulkan INTERFACE
+    AVE_HAS_VULKAN=1
+    VK_NO_PROTOTYPES=$<BOOL:${AVE_VULKAN_USE_VOLK}>
+  )
+
+  # -------------------------------------------------------------------------
+  # macOS / KosmicKrisp future-proofing
+  # -------------------------------------------------------------------------
+  if(APPLE)
+    # KosmicKrisp runs via Vulkan Portability / Metal underneath.
+    # Define a platform flag so renderer init can safely request
+    # VK_KHR_portability_enumeration if the loader reports it.
+    target_compile_definitions(ave_vulkan INTERFACE AVE_VULKAN_APPLE=1)
+    message(STATUS "  ave::vulkan (macOS): configured for Vulkan Loader / KosmicKrisp ICD")
+  endif()
+elseif(AVE_REQUIRE_VULKAN)
+  message(FATAL_ERROR
+    "Vulkan not found.\n"
+    "  - Windows/Linux: install the Vulkan SDK or libvulkan-dev.\n"
+    "  - macOS (KosmicKrisp): install vulkan-headers & vulkan-loader (Homebrew or LunarG SDK) "
+    "and ensure the KosmicKrisp ICD JSON is visible via VK_DRIVER_FILES at runtime.")
 else()
-  message(STATUS "  wgpu::native: not found (building without it)")
+  message(STATUS "  ave::vulkan: not found (building without Vulkan)")
 endif()

@@ -11,7 +11,10 @@ add_library(ave::ave ALIAS ave)
 # <ave/...> and <game/...> resolve from src/
 target_include_directories(ave PUBLIC "${PROJECT_SOURCE_DIR}/src")
 
-target_precompile_headers(ave PUBLIC <format> <vector> <string> <span> <algorithm> <memory>)
+target_precompile_headers(ave PUBLIC
+  <vulkan/vulkan_raii.hpp>
+  <format> <vector> <string> <span> <algorithm> <memory>
+)
 
 target_link_libraries(ave
   PUBLIC

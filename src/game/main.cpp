@@ -1,8 +1,14 @@
+#include "ave/core/ControlFlow.hpp"
 #include "ave/core/Log.hpp"
 #include "ave/mem/BitSet.hpp"
 #include "ave/mem/ConcurrentVector.hpp"
 
+#include "ave/hawk/Gpu.hpp"
+
+#include "ave/mem/AtomicTuple.hpp"
+
 #include <absl/container/inlined_vector.h>
+#include <cstddef>
 #include <vector>
 #include <vulkan/vulkan.h>
 
@@ -10,27 +16,31 @@
 
 int main()
 {
-  ave::core::Log().Error("Let's RAVE");
+    ave::core::Log().Error("Let's RAVE");
 
-  std::vector<int> y;
+    // AVE_ASSERT(0, "Fuck");
 
-  ave::mem::ConcurrentVector<int, 32> z;
-  z.capacity();
-  std::ignore = z.reserve(100, []() { return 1; });
+    std::vector<int> c;
 
-  ave::mem::DynamicBitSet x;
-  x.Resize(100, false);
-  x.Set(1, true);
-  x.Set(11, true);
-  x.Set(55, true);
-  x.Set(63, true);
-  x.Set(64, true);
-  x.Set(65, true);
-  x.Set(101, true);
+    ave::mem::DynamicBitSet b;
+    b.Resize(100, false);
+    b.Set(1, true);
+    b.Set(11, true);
+    b.Set(55, true);
+    b.Set(63, true);
+    b.Set(64, true);
+    b.Set(65, true);
+    b.Set(101, true);
 
-  for (auto bit : x) {
-    ave::core::Log().Debug("{}", bit);
-  }
+    ave::mem::AtomicTuple<std::int8_t, std::int8_t> a(std::int8_t{-1}, std::int8_t{5});
+    auto [x, y] = a.load();
+    AVE_ASSERT_EQ(x, -1, "Help me");
+    AVE_ASSERT_EQ(y, 5, "Help me");
 
-  return 0;
+    for (auto bit : b)
+    {
+        ave::core::Log().Debug("{}", bit);
+    }
+
+    return 0;
 }

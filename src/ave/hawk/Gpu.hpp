@@ -1,12 +1,23 @@
-#include "vulkan/vulkan_raii.hpp"
+#pragma once
 
-namespace ave::havk
+#include "Error.hpp"
+
+#include <expected>
+#include <memory>
+#include <vulkan/vulkan.hpp>
+#include <vulkan/vulkan_raii.hpp>
+
+namespace ave::hawk
 {
 class Gpu
 {
-public:
-  vk::raii::Instance instance;
+  public:
+    std::expected<Gpu, Error> Create() noexcept;
 
-private:
+  private:
+    vk::raii::Context m_context;
+    vk::raii::Instance m_instance;
+    vk::raii::SurfaceKHR m_surface;
+    vk::raii::SwapchainKHR m_device;
 };
-}  // namespace ave::havk
+} // namespace ave::hawk

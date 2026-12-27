@@ -1,0 +1,71 @@
+BasedOnStyle: LLVM
+
+# --- Indentation ---
+IndentWidth: 2
+TabWidth: 2
+UseTab: Never
+ContinuationIndentWidth: 2
+IndentCaseLabels: false
+IndentCaseBlocks: true
+IndentGotoLabels: false
+IndentPPDirectives: BeforeHash
+NamespaceIndentation: None
+
+# --- Braces: Allman for types/functions, K&R for control flow ---
+BreakBeforeBraces: Custom
+BraceWrapping:
+  AfterClass: true
+  AfterControlStatement: Never
+  AfterEnum: true
+  AfterFunction: true
+  AfterNamespace: true
+  AfterStruct: true
+  AfterUnion: true
+  AfterExternBlock: true
+  BeforeCatch: false
+  BeforeElse: false
+  BeforeLambdaBody: false
+  BeforeWhile: false
+  SplitEmptyFunction: true
+  SplitEmptyRecord: true
+  SplitEmptyNamespace: true
+
+# --- Short constructs ---
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortCaseLabelsOnASingleLine: false
+AllowShortBlocksOnASingleLine: Empty
+AllowShortFunctionsOnASingleLine: None
+AllowShortLambdasOnASingleLine: Inline
+
+# --- Wrapping ---
+ColumnLimit: 100
+AlignAfterOpenBracket: BlockIndent
+BinPackArguments: false
+BinPackParameters: false
+BreakBeforeBinaryOperators: NonAssignment
+BreakBeforeTernaryOperators: true
+BreakTemplateDeclarations: Yes        # clang-format 19+ (was AlwaysBreakTemplateDeclarations)
+AlwaysBreakAfterReturnType: None
+
+# --- Constructor initializers ---
+PackConstructorInitializers: Never
+BreakConstructorInitializers: BeforeComma
+ConstructorInitializerIndentWidth: 2
+
+# --- Style details ---
+PointerAlignment: Left
+SpacesBeforeTrailingComments: 2       # two spaces before // is easier to see
+Cpp11BracedListStyle: true
+FixNamespaceComments: true
+ReflowComments: true
+
+# --- Vertical rhythm ---
+SeparateDefinitionBlocks: Always      # clang-format 14+
+MaxEmptyLinesToKeep: 1
+EmptyLineBeforeAccessModifier: LogicalBlock
+InsertNewlineAtEOF: true              # clang-format 16+
+
+# --- Includes ---
+SortIncludes: CaseSensitive
+IncludeBlocks: Regroup

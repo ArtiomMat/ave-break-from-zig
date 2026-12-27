@@ -5,15 +5,14 @@ namespace ave::core
 /**
  * A trick to pass string literals via templates
  */
-template <std::size_t N>
-struct FixedString
+template <std::size_t N> struct FixedString
 {
-  char value[N]{};
+    char value[N]{};
 
-  // Implicit so can just use string literals.
-  constexpr FixedString(const char (&str)[N])
-  {
-    std::copy_n(str, N, value);
-  }
+    // Implicit so can just use string literals.
+    constexpr FixedString(const char (&str)[N])
+    {
+        std::copy_n(str, N, value);
+    }
 };
-}  // namespace ave::core
+} // namespace ave::core

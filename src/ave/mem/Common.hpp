@@ -4,6 +4,5 @@
 
 namespace ave::mem
 {
-template <typename T>
-constexpr std::size_t kBitSize = sizeof(T) * CHAR_BIT;
+template <typename T> constexpr std::size_t kBitSize = sizeof(T) * CHAR_BIT;
 }

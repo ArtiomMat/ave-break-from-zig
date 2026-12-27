@@ -8,70 +8,80 @@
 
 namespace ave::core
 {
+enum class LogLevel
+{
+    Fatal = 10,
+    Error = 20,
+    Warn = 30,
+    Info = 40,
+    Debug = 50,
+};
 
-/**
- * Private namespace for our shenaingans.
- */
 namespace log_
 {
-enum class Level
-{
-  Fatal = 10,
-  Error = 20,
-  Warn = 30,
-  Info = 40,
-  Debug = 50,
-};
 
 struct Packet
 {
-  std::string_view scope;
-  Level level;
-  /** Can be temporary. */
-  std::string_view message;
+#ifndef NDEBUG
+    std::source_location loc;
+#else
+    [[no_unique_address]] std::monostate loc;
+#endif
+    std::string_view scope;
+    LogLevel level;
+    /** Can be temporary. */
+    std::string_view message;
 };
-}  // namespace log_
-
-using LogLevel = log_::Level;
+} // namespace log_
 
 // Helper macro that is #undef-ed later.
 #define MAKE_FUNCTION(LEVEL_NAME)                                                                  \
-  template <typename... Args>                                                                      \
-  void LEVEL_NAME(std::format_string<Args...> fmt, Args&&... args)                                 \
-  {                                                                                                \
-    if (kLogLevelFilter && LogLevel::LEVEL_NAME > *kLogLevelFilter)                                \
-      return;                                                                                      \
-    return LogHandler(                                                                             \
-      log_::Packet{                                                                                \
-        kScopeName.value, LogLevel::LEVEL_NAME, std::format(fmt, std::forward<Args>(args)...)      \
-      }                                                                                            \
-    );                                                                                             \
-  }
+    template <typename... Args> void LEVEL_NAME(std::format_string<Args...> fmt, Args &&...args)   \
+    {                                                                                              \
+        if (kLogLevelFilter && LogLevel::LEVEL_NAME > *kLogLevelFilter)                            \
+            return;                                                                                \
+        return LogHandler(log_::Packet{m_loc, kScopeName.value, LogLevel::LEVEL_NAME,              \
+                                       std::format(fmt, std::forward<Args>(args)...)});            \
+    }
 
-void LogHandler(log_::Packet&& packet);
+void LogHandler(log_::Packet &&packet);
 
 constexpr std::optional<LogLevel> kLogLevelFilter = std::nullopt;
 
-template <FixedString kScopeName>
-class ScopedLog
+template <FixedString kScopeName> class ScopedLog
 {
-public:
-  ScopedLog() = default;
-  // Pinned to its scope intentionally.
-  ScopedLog(const ScopedLog&) = delete;
-  ScopedLog& operator=(const ScopedLog&) = delete;
-  ScopedLog(ScopedLog&&) = delete;
-  ScopedLog& operator=(ScopedLog&&) = delete;
+  public:
+#ifndef NDEBUG
+    ScopedLog(std::source_location loc = std::source_location::current()) : m_loc(loc)
+    {
+    }
+#else
+    ScopedLog([[maybe_unused]] std::source_location loc = std::source_location::current()) : m_loc()
+    {
+    }
+#endif
+    // Pinned to its scope intentionally.
+    ScopedLog(const ScopedLog &) = delete;
+    ScopedLog &operator=(const ScopedLog &) = delete;
+    ScopedLog(ScopedLog &&) = delete;
+    ScopedLog &operator=(ScopedLog &&) = delete;
 
-  MAKE_FUNCTION(Debug);
-  MAKE_FUNCTION(Info);
-  MAKE_FUNCTION(Warn);
-  MAKE_FUNCTION(Error);
-  MAKE_FUNCTION(Fatal);
+    MAKE_FUNCTION(Debug);
+    MAKE_FUNCTION(Info);
+    MAKE_FUNCTION(Warn);
+    MAKE_FUNCTION(Error);
+    MAKE_FUNCTION(Fatal);
+
+  private:
+#ifndef NDEBUG
+    std::source_location m_loc;
+#else
+    [[no_unique_address]] std::monostate m_loc;
+#endif
 };
 
 #undef MAKE_FUNCTION
 
 using Log = ScopedLog<"">;
 
-}  // namespace ave::core
+} // namespace ave::core
