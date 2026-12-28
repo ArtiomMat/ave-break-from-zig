@@ -50,13 +50,14 @@ class ConcurrentVector
         return CapacityFor(size());
     }
 
-    std::tuple<std::size_t, std::size_t> size() const
+    std::size_t size() const
     {
-        return m_sizeAndReserve.load(std::memory_order::acquire);
+        return std::get<0>(m_sizeAndReserve.load(std::memory_order::acquire));
     }
 
     /**
-     * Reserves at least `newSize`.
+     * Upon success resizes to `newSize`, capacity will become at least `newSize`.
+     * Uses some stuff for something.
      *
      * `newSize` of less than or equal to current `size()` is a no-op.
      *
@@ -69,17 +70,20 @@ class ConcurrentVector
      * Contention on this can lead to degraded performance on losing threads.
      */
     template <typename F>
-    constexpr std::expected<void, std::size_t> reserve(std::size_t newCapacity, F &&f)
+    constexpr std::expected<void, std::size_t> resize(
+        std::uint32_t wantSize, F &&f = []() { return T{}; })
         requires std::same_as<std::invoke_result_t<F>, T>
     {
-        const auto oldCapacity = capacity();
-        if (newCapacity <= oldCapacity)
-            return {}; // Already good enough
+        auto [oldSize, oldReserve] = m_sizeAndReserve.load(std::memory_order_acquire);
+        if (wantSize <= oldSize)
+            return {}; // Already big enough
+        if (oldSize != oldReserve)
+            return std::unexpected(oldSize); // Thread reserved
 
-        const auto newBlocksNum = BlocksNeededFor(newCapacity);
-        const auto oldBlocksNum = BlocksNeededFor(oldCapacity);
+        const auto wantBlocksNum = BlocksNeededFor(wantSize);
+        const auto oldBlocksNum = BlocksNeededFor(oldSize);
 
-        for (std::size_t bi = oldBlocksNum; bi < newBlocksNum; ++bi)
+        for (std::size_t bi = oldBlocksNum; bi < wantBlocksNum; ++bi)
         {
             const std::size_t blockSize = BlockSize(bi);
             T *block = m_allocator.allocate(blockSize);
@@ -94,18 +98,32 @@ class ConcurrentVector
                 // didn't finish, we know for sure though that it already allocated oldSize +
                 // blockSize. Otherwise, the thread has finished already while we were busy
                 // allocating, so just return that.
-                auto winnerCapacity = capacity();
-                winnerCapacity =
-                    winnerCapacity == oldCapacity ? oldCapacity + blockSize : winnerCapacity;
+                auto [winnerSize, winnerReserve] = m_sizeAndReserve.load(std::memory_order_acquire);
+                winnerSize = winnerSize == oldSize ? oldSize + blockSize : winnerSize;
 
-                if (winnerCapacity >= newCapacity)
+                if (winnerSize >= wantSize)
                     return {}; // Winner satisfied our needs for sure
                 else
-                    return std::unexpected(winnerCapacity);
+                    return std::unexpected(winnerSize);
             }
         }
 
-        std::atomic_thread_fence(std::memory_order_release);
+        // Update only reserve so that no one can override us
+        bool success = m_sizeAndReserve.compare_exchange_strong(
+            oldSize, oldReserve, oldSize, wantSize,
+            std::memory_order_acq_rel, std::memory_order_acquire);
+
+        if (!success)
+        {
+            return std::unexpected(oldSize);
+        }
+
+        // TODO write.
+
+        // Update size and reserve
+        success = m_sizeAndReserve.compare_exchange_strong(
+            oldSize, wantSize, wantSize, wantSize,
+            std::memory_order_acq_rel, std::memory_order_acquire);
 
         return {};
     }

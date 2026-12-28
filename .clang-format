@@ -1,3 +1,4 @@
 BasedOnStyle: Microsoft
 ColumnLimit: 100
 BreakTemplateDeclarations: Yes
+ReflowComments: true

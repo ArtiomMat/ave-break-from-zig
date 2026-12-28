@@ -1,7 +1,7 @@
 #include "ave/core/ControlFlow.hpp"
 #include "ave/core/Log.hpp"
 #include "ave/mem/BitSet.hpp"
-#include "ave/mem/ConcurrentVector.hpp"
+// #include "ave/mem/ConcurrentVector.hpp"
 
 #include "ave/hawk/Gpu.hpp"
 
@@ -32,10 +32,15 @@ int main()
     b.Set(65, true);
     b.Set(101, true);
 
-    ave::mem::AtomicTuple<std::int8_t, std::int8_t> a(std::int8_t{-1}, std::int8_t{5});
+    ave::mem::AtomicTuple<std::int32_t, std::int32_t> a(std::int32_t{-1}, std::int32_t{5});
     auto [x, y] = a.load();
     AVE_ASSERT_EQ(x, -1, "Help me");
     AVE_ASSERT_EQ(y, 5, "Help me");
+
+    auto [one, two] = std::tuple{1, 2};
+    if (!a.compare_exchange_strong(one, two, 1, 2)) {
+        ave::core::Log().Debug("{} {}", one, two);
+    }
 
     for (auto bit : b)
     {

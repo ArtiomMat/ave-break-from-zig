@@ -49,13 +49,24 @@ class AtomicTuple
         return unpack(m_inner.exchange(pack(t...), order));
     }
 
-    constexpr void compare_exchange_strong(Ts... old, Ts... new_,
+    constexpr bool compare_exchange_strong(std::type_identity_t<Ts &>... old,
+                                           std::type_identity_t<Ts>... new_,
                                            std::memory_order success = std::memory_order_seq_cst,
                                            std::memory_order fail = std::memory_order_seq_cst)
     {
-        m_inner.compare_exchange_strong(pack(old...), pack(new_...), success, fail);
-    }
+        auto packed_old = pack(old...);
+        const bool result =
+            m_inner.compare_exchange_strong(packed_old, pack(new_...), success, fail);
 
+        if (!result)
+        {
+            [&]<std::size_t... I>(std::index_sequence<I...>) {
+                ((old = std::get<I>(unpack(packed_old))), ...);
+            }(std::index_sequence_for<Ts...>{});
+        }
+
+        return result;
+    }
     constexpr Tuple load(std::memory_order order = std::memory_order_seq_cst) const
     {
         return unpack(m_inner.load(order));
