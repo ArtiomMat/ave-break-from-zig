@@ -2,3 +2,5 @@ BasedOnStyle: Microsoft
 ColumnLimit: 100
 BreakTemplateDeclarations: Yes
 ReflowComments: true
+BinPackArguments: false
+AlignAfterOpenBracket: BlockIndent

@@ -28,6 +28,9 @@ void LogHandler(log_::Packet &&packet)
     case LogLevel::Debug:
         color = "\033[95mDebug";
         break; // bright magenta
+    case LogLevel::Trace:
+        color = "\033[90mTrace";
+        break; // bright magenta
     }
 
 #ifndef NDEBUG

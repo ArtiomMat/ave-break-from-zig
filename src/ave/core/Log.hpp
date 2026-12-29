@@ -15,6 +15,7 @@ enum class LogLevel
     Warn = 30,
     Info = 40,
     Debug = 50,
+    Trace = 60,
 };
 
 namespace log_
@@ -36,7 +37,8 @@ struct Packet
 
 // Helper macro that is #undef-ed later.
 #define MAKE_FUNCTION(LEVEL_NAME)                                                                  \
-    template <typename... Args> void LEVEL_NAME(std::format_string<Args...> fmt, Args &&...args)   \
+    template <typename... Args>                                                                    \
+    constexpr void LEVEL_NAME(std::format_string<Args...> fmt, Args &&...args) const               \
     {                                                                                              \
         if (kLogLevelFilter && LogLevel::LEVEL_NAME > *kLogLevelFilter)                            \
             return;                                                                                \
@@ -48,15 +50,16 @@ void LogHandler(log_::Packet &&packet);
 
 constexpr std::optional<LogLevel> kLogLevelFilter = std::nullopt;
 
-template <FixedString kScopeName> class ScopedLog
+template <FixedString kScopeName>
+class ScopedLog
 {
   public:
 #ifndef NDEBUG
-    ScopedLog(std::source_location loc = std::source_location::current()) : m_loc(loc)
+    constexpr ScopedLog(std::source_location loc = std::source_location::current()) : m_loc(loc)
     {
     }
 #else
-    ScopedLog([[maybe_unused]] std::source_location loc = std::source_location::current()) : m_loc()
+    constexpr ScopedLog([[maybe_unused]] std::source_location loc = std::source_location::current()) : m_loc()
     {
     }
 #endif
@@ -66,6 +69,7 @@ template <FixedString kScopeName> class ScopedLog
     ScopedLog(ScopedLog &&) = delete;
     ScopedLog &operator=(ScopedLog &&) = delete;
 
+    MAKE_FUNCTION(Trace);
     MAKE_FUNCTION(Debug);
     MAKE_FUNCTION(Info);
     MAKE_FUNCTION(Warn);
@@ -82,6 +86,6 @@ template <FixedString kScopeName> class ScopedLog
 
 #undef MAKE_FUNCTION
 
-using Log = ScopedLog<"">;
+using Log = ScopedLog<"core">;
 
 } // namespace ave::core

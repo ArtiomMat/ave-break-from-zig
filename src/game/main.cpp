@@ -6,19 +6,23 @@
 #include "ave/hawk/Gpu.hpp"
 
 #include "ave/mem/AtomicTuple.hpp"
+#include "ave/mem/ConcurrentVector.hpp"
 
 #include <absl/container/inlined_vector.h>
 #include <cstddef>
+#include <cstdint>
 #include <vector>
 #include <vulkan/vulkan.h>
 
 // void Test(ecs::Query<ecs::Or<int&, const long&>> )
 
+using Log = ave::core::ScopedLog<"game">;
+
 int main()
 {
-    ave::core::Log().Error("Let's RAVE");
+    Log().Error("Let's RAVE");
 
-    // AVE_ASSERT(0, "Fuck");
+    // AVE_ASSERT(0);
 
     std::vector<int> c;
 
@@ -38,14 +42,23 @@ int main()
     AVE_ASSERT_EQ(y, 5, "Help me");
 
     auto [one, two] = std::tuple{1, 2};
-    if (!a.compare_exchange_strong(one, two, 1, 2)) {
-        ave::core::Log().Debug("{} {}", one, two);
+    if (!a.compare_exchange_strong(one, two, 1, 2))
+    {
+        Log().Debug("{} {}", one, two);
     }
 
-    for (auto bit : b)
-    {
-        ave::core::Log().Debug("{}", bit);
-    }
+    ave::mem::ConcurrentVector<uint8_t> myVec;
+    uint8_t index = 0;
+    const auto result = myVec.resize(100, [&] {
+        index++;
+        return static_cast<uint8_t>(index);
+    });
+    AVE_ASSERT(result.has_value());
+
+    // for (auto bit : b)
+    // {
+    //     Log().Debug("{}", bit);
+    // }
 
     return 0;
 }

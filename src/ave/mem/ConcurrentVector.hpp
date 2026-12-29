@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Common.hpp"
+#include "ave/core/ControlFlow.hpp"
 #include "ave/mem/AtomicTuple.hpp"
 
 #include <atomic>
@@ -10,6 +11,7 @@
 #include <cstdint>
 #include <expected>
 #include <memory>
+#include <type_traits>
 #include <utility>
 
 namespace ave::mem
@@ -20,18 +22,39 @@ namespace ave::mem
  * Guarantees pointer stability as long as it remains alive.
  * Elements are only as thread safe as `T` and your practices allow.
  */
-template <typename T, std::size_t kDirectorySize, typename Allocator = std::allocator<T>>
+template <typename T, std::size_t kDirectorySize = 32, typename Allocator = std::allocator<T>>
+    requires(kDirectorySize <= 32)
 class ConcurrentVector
 {
-    static_assert(kDirectorySize <= 32, "You don't need more than ~4GB");
-
   public:
+    using value_type = T;
+    using size_type = std::size_t;
+    using difference_type = std::ptrdiff_t;
+    using allocator_type = Allocator;
+
     ConcurrentVector() : m_blocks(nullptr), m_sizeAndReserve(0, 0)
     {
     }
 
     ~ConcurrentVector()
     {
+        const auto size = this->size();
+        if constexpr (!std::is_trivially_destructible_v<value_type>)
+        {
+            for (size_type i = 0; i < size; ++i)
+            {
+                const auto block_i = BlockIndexFor(i);
+                const auto relative_i = RelativeIndex(i);
+                auto *block = m_blocks[block_i].load(std::memory_order_relaxed);
+                std::destroy_at(&block[relative_i]);
+            }
+        }
+
+        for (size_type bi = 0; bi < BlocksNeededFor(size); ++bi)
+        {
+            const auto block_size = BlockSize(bi);
+            m_allocator.deallocate(m_blocks[bi].load(std::memory_order_relaxed), block_size);
+        }
     }
 
     // TODO: Add cloning
@@ -45,12 +68,12 @@ class ConcurrentVector
     {
     }
 
-    std::size_t capacity() const
+    size_type capacity() const
     {
         return CapacityFor(size());
     }
 
-    std::size_t size() const
+    size_type size() const
     {
         return std::get<0>(m_sizeAndReserve.load(std::memory_order::acquire));
     }
@@ -70,9 +93,10 @@ class ConcurrentVector
      * Contention on this can lead to degraded performance on losing threads.
      */
     template <typename F>
-    constexpr std::expected<void, std::size_t> resize(
-        std::uint32_t wantSize, F &&f = []() { return T{}; })
-        requires std::same_as<std::invoke_result_t<F>, T>
+    constexpr std::expected<void, size_type> resize(
+        std::uint32_t wantSize, F &&make_element = []() { return value_type{}; }
+    )
+        requires std::same_as<std::invoke_result_t<F>, value_type>
     {
         auto [oldSize, oldReserve] = m_sizeAndReserve.load(std::memory_order_acquire);
         if (wantSize <= oldSize)
@@ -83,21 +107,24 @@ class ConcurrentVector
         const auto wantBlocksNum = BlocksNeededFor(wantSize);
         const auto oldBlocksNum = BlocksNeededFor(oldSize);
 
-        for (std::size_t bi = oldBlocksNum; bi < wantBlocksNum; ++bi)
+        for (size_type bi = oldBlocksNum; bi < wantBlocksNum; ++bi)
         {
-            const std::size_t blockSize = BlockSize(bi);
-            T *block = m_allocator.allocate(blockSize);
+            const size_type blockSize = BlockSize(bi);
+            value_type *block = m_allocator.allocate(blockSize);
+            AVE_ASSERT_DEBUG(block, "Allocation of block succeeded");
 
+            value_type *oldBlock = nullptr;
             const bool success = m_blocks[bi].compare_exchange_strong(
-                block, nullptr, std::memory_order_acq_rel, std::memory_order_acquire);
+                oldBlock, block, std::memory_order_acq_rel, std::memory_order_acquire
+            );
             if (!success)
             {
                 m_allocator.deallocate(block, blockSize);
 
-                // If the current capacity happens to be oldSize then the winning thread still
-                // didn't finish, we know for sure though that it already allocated oldSize +
-                // blockSize. Otherwise, the thread has finished already while we were busy
-                // allocating, so just return that.
+                // If the current capacity happens to be oldSize then the winning thread
+                // still didn't finish, we know for sure though that it already
+                // allocated oldSize + blockSize. Otherwise, the thread has finished
+                // already while we were busy allocating, so just return that.
                 auto [winnerSize, winnerReserve] = m_sizeAndReserve.load(std::memory_order_acquire);
                 winnerSize = winnerSize == oldSize ? oldSize + blockSize : winnerSize;
 
@@ -110,60 +137,76 @@ class ConcurrentVector
 
         // Update only reserve so that no one can override us
         bool success = m_sizeAndReserve.compare_exchange_strong(
-            oldSize, oldReserve, oldSize, wantSize,
-            std::memory_order_acq_rel, std::memory_order_acquire);
-
+            oldSize,
+            oldReserve,
+            oldSize,
+            wantSize,
+            std::memory_order_acq_rel,
+            std::memory_order_acquire
+        );
         if (!success)
-        {
             return std::unexpected(oldSize);
-        }
 
-        // TODO write.
+        for (size_type i = oldSize; i < wantSize; ++i)
+        {
+            const auto block_i = BlockIndexFor(i);
+            const auto relative_i = RelativeIndex(i);
+            auto *block = m_blocks[block_i].load(std::memory_order_relaxed);
+            AVE_ASSERT_DEBUG(block, "Block is a valid pointer");
+
+            std::construct_at(&block[relative_i], make_element());
+        }
 
         // Update size and reserve
         success = m_sizeAndReserve.compare_exchange_strong(
-            oldSize, wantSize, wantSize, wantSize,
-            std::memory_order_acq_rel, std::memory_order_acquire);
+            oldSize,
+            wantSize,
+            wantSize,
+            wantSize,
+            std::memory_order_acq_rel,
+            std::memory_order_acquire
+        );
+        if (!success)
+            return std::unexpected(oldSize);
 
         return {};
     }
 
     template <typename Self>
-    T &&operator[](this Self &&self, std::size_t i)
+    value_type &&operator[](this Self &&self, size_type i)
     {
+        std::atomic_thread_fence(std::memory_order_acquire);
         std::forward<Self>(self.m_blocks[BlockIndexFor(i)][RelativeIndex(i)]);
     }
 
   private:
+    std::atomic<value_type *> m_blocks[kDirectorySize];
     /**
-     * Returns how much capacity we need for `n` elements.
+     * Size is the amount of initialized elements.
+     * Reserve is the amount of allocated(not necessarily usable) elements.
      */
-    static constexpr std::size_t CapacityFor(std::size_t n)
-    {
-        if (n == 0)
-            return 0;
-        return BlockIndexFor(n - 1);
-    }
+    AtomicTuple<uint32_t, uint32_t> m_sizeAndReserve;
+    Allocator m_allocator;
 
     /**
      * Returns index of the block in which `i` resides.
      */
-    static constexpr std::size_t BlockIndexFor(std::size_t i)
+    static constexpr size_type BlockIndexFor(size_type i)
     {
-        return (kBitSize<T> - 1) - std::countl_zero(i);
+        return std::bit_width(i);
     }
 
     /**
      * Returns how many blocks are needed for `n` elements.
      */
-    static constexpr std::size_t BlocksNeededFor(std::size_t n)
+    static constexpr size_type BlocksNeededFor(size_type n)
     {
         if (n == 0)
             return 0;
-        return BlockIndexFor(n - 1);
+        return BlockIndexFor(n - 1) + 1;
     }
 
-    static constexpr std::size_t BlockSize(std::size_t blockIndex)
+    static constexpr size_type BlockSize(size_type blockIndex)
     {
         return 1 << blockIndex;
     }
@@ -171,18 +214,10 @@ class ConcurrentVector
     /**
      * Given an absolute index `i` returns the index on the block it is on.
      */
-    static constexpr std::size_t RelativeIndex(std::size_t i)
+    static constexpr size_type RelativeIndex(size_type i)
     {
         const auto m = i + 1;
         return m - std::bit_floor(m);
     }
-
-    std::atomic<T *> m_blocks[kDirectorySize];
-    /**
-     * Size is the amount of initialized elements.
-     * Reserve is the amount of allocated(not necessarily usable) elements.
-     */
-    AtomicTuple<uint32_t, uint32_t> m_sizeAndReserve;
-    Allocator m_allocator;
 };
 } // namespace ave::mem

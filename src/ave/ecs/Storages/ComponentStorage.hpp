@@ -1,7 +1,6 @@
 #pragma once
 
 #include "IComponentStorage.hpp"
-#include "ave/core/IObject.hpp"
 #include "ave/ecs/Entity.hpp"
 #include "ave/mem/BitSet.hpp"
 
@@ -14,7 +13,7 @@ namespace ave::ecs
 {
 
 template <typename T>
-class ComponentStorage : public IComponentStorage, public core::IObject
+class ComponentStorage : public IComponentStorage
 {
 public:
   ComponentStorage() = default;
