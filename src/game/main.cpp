@@ -8,6 +8,7 @@
 
 #include "ave/mem/AtomicTuple.hpp"
 #include "ave/mem/ConcurrentVector.hpp"
+#include "ave/mem/Pool.hpp"
 
 #include <absl/container/inlined_vector.h>
 #include <cstddef>
@@ -24,6 +25,10 @@ int main()
     Log().Error("Let's RAVE");
 
     // AVE_ASSERT(0);
+
+    ave::mem::Pool<int> myPool;
+    auto myHandle = myPool.Acquire(1);
+    AVE_ASSERT(myPool.Release(myHandle));
 
     ave::ecs::World world;
     world.AddComponent(ave::ecs::Entity{}, 123);

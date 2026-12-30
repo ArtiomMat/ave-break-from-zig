@@ -125,7 +125,7 @@ class DynamicBitSet<Block, Allocator>::BasicIterator
     using value_type = std::size_t;
     using difference_type = std::ptrdiff_t;
 
-    BasicIterator(std::span<Block> span, bool flip) noexcept
+    BasicIterator(std::span<const Block> span, bool flip) noexcept
         : m_blocks(span), m_bit(0), m_flip(flip)
     {
         FindBit<false>();
@@ -162,7 +162,7 @@ class DynamicBitSet<Block, Allocator>::BasicIterator
     }
 
   private:
-    std::span<Block> m_blocks;
+    std::span<const Block> m_blocks;
     std::size_t m_bit;
     bool m_flip;
 

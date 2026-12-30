@@ -22,7 +22,7 @@ class GenBitSet
 
     GenBitSet() noexcept(noexcept(Allocator())) = default;
 
-    explicit GenBitSet(const Allocator &alloc) noexcept : m_bitset(alloc)
+    explicit GenBitSet(const Allocator &alloc) noexcept // : m_bitset(alloc)
     {}
 
     std::optional<GenBit> Acquire();
@@ -30,6 +30,6 @@ class GenBitSet
 
   public:
   private:
-    DynamicBitSet<Block, Allocator> m_bitset;
+    // DynamicBitSet<Block, Allocator> m_bitset;
 };
 } // namespace ave::mem
