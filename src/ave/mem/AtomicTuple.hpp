@@ -28,7 +28,6 @@ class AtomicTuple
 
     AtomicTuple(Ts &&...t)
     {
-        AVE_IN_DEBUG(Log().Trace("Made an atomic tuple {}", t...));
         store(std::forward<Ts>(t)..., std::memory_order_relaxed);
     }
 

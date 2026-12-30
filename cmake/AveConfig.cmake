@@ -93,9 +93,6 @@ if(MSVC)   # cl.exe and clang-cl
   if(AVE_WARNINGS_AS_ERRORS)
     target_compile_options(ave_options INTERFACE /WX)
   endif()
-  if(AVE_ASAN)
-    target_compile_options(ave_options INTERFACE /fsanitize=address)
-  endif()
   # /arch only knows SSE2/AVX/AVX2/AVX512, so AVE_MARCH is ignored here.
 else()     # GCC, Clang, MSYS2/MinGW
   target_compile_options(ave_options INTERFACE -fmacro-prefix-map=${CMAKE_SOURCE_DIR}/=)
@@ -114,10 +111,17 @@ else()     # GCC, Clang, MSYS2/MinGW
   endif()
   target_compile_definitions(ave_options INTERFACE
         $<$<CONFIG:Debug>:_GLIBCXX_ASSERTIONS>)
-  if(AVE_ASAN)
-    target_compile_options(ave_options INTERFACE -fsanitize=address -fno-omit-frame-pointer)
-    target_link_options   (ave_options INTERFACE -fsanitize=address)
+endif()
+
+if(AVE_ASAN)
+  if(MSVC)
+    add_compile_options(/fsanitize=address)
+  else()
+    add_compile_options(-fsanitize=address -fno-omit-frame-pointer)
+    add_link_options(-fsanitize=address)
   endif()
+  # a prebuilt system Abseil wouldn't be instrumented, so always build from source
+  set(FETCHCONTENT_TRY_FIND_PACKAGE_MODE NEVER)
 endif()
 
 if(AVE_OPENMP)

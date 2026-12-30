@@ -1,5 +1,6 @@
 #include "ave/core/ControlFlow.hpp"
 #include "ave/core/Log.hpp"
+#include "ave/ecs/World.hpp"
 #include "ave/mem/BitSet.hpp"
 // #include "ave/mem/ConcurrentVector.hpp"
 
@@ -24,17 +25,20 @@ int main()
 
     // AVE_ASSERT(0);
 
+    ave::ecs::World world;
+    world.AddComponent(ave::ecs::Entity{}, 123);
+
     std::vector<int> c;
 
-    ave::mem::DynamicBitSet b;
-    b.Resize(100, false);
-    b.Set(1, true);
-    b.Set(11, true);
-    b.Set(55, true);
-    b.Set(63, true);
-    b.Set(64, true);
-    b.Set(65, true);
-    b.Set(101, true);
+    ave::mem::DynamicBitSet<> b;
+    b.resize(100, false);
+    b.insert(1, true);
+    b.insert(11, true);
+    b.insert(55, true);
+    b.insert(63, true);
+    b.insert(64, true);
+    b.insert(65, true);
+    b.insert(101, true);
 
     ave::mem::AtomicTuple<std::int32_t, std::int32_t> a(std::int32_t{-1}, std::int32_t{5});
     auto [x, y] = a.load();

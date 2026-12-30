@@ -6,6 +6,6 @@ namespace ave::ecs
 {
 struct Entity
 {
-  mem::GenBit genBit;
+    mem::GenBit genBit;
 };
-}  // namespace ave::ecs
+} // namespace ave::ecs

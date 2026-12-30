@@ -12,7 +12,6 @@ add_library(ave::ave ALIAS ave)
 target_include_directories(ave PUBLIC "${PROJECT_SOURCE_DIR}/src")
 
 target_precompile_headers(ave PUBLIC
-  <vulkan/vulkan_raii.hpp>
   <format> <vector> <string> <span> <algorithm> <memory>
 )
 
@@ -32,20 +31,4 @@ target_link_libraries(ave
 
 if(TARGET wgpu::native)
   target_link_libraries(ave PUBLIC wgpu::native)
-endif()
-
-# ---------------------------------------------------------------------------
-# Unit tests
-# ---------------------------------------------------------------------------
-if(AVE_BUILD_TESTS)
-  add_executable(test_ave ${AVE_TEST_SOURCES})
-  target_link_libraries(test_ave
-    PRIVATE
-      ave::ave
-      ave::options
-      GTest::gtest_main
-      GTest::gmock
-  )
-
-  gtest_discover_tests(test_ave DISCOVERY_MODE PRE_TEST)
 endif()

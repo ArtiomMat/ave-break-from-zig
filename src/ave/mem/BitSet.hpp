@@ -22,30 +22,33 @@ class DynamicBitSet
     /**
      * Allows access into multiple
      */
-    template <std::size_t N> class BasicIterator;
+    template <std::size_t N>
+    class BasicIterator;
 
-    template <std::size_t N = 8> BasicIterator<N> begin()
+    template <std::size_t N = 8>
+    BasicIterator<N> begin()
     {
         return BasicIterator<N>(m_blocks, false);
     }
 
-    template <std::size_t N = 8> BasicIterator<N> end()
+    template <std::size_t N = 8>
+    BasicIterator<N> end()
     {
         return BasicIterator<N>::EndFor(m_sizeInBits);
     }
 
-    DynamicBitSet() noexcept(noexcept(Allocator())) = default;
+    DynamicBitSet() noexcept(noexcept(Allocator())) : m_sizeInBits(0), m_blocks()
+    {}
 
-    explicit DynamicBitSet(const Allocator &alloc) noexcept : m_blocks(alloc)
-    {
-    }
+    explicit DynamicBitSet(const Allocator &alloc) noexcept : m_sizeInBits(0), m_blocks(alloc)
+    {}
 
     /**
      * Does not do bounds checking.
      *
      * For a safer alternative prefer `ResizeAndSet()`.
      */
-    constexpr void Set(std::size_t index, bool value) noexcept
+    constexpr void insert(std::size_t index, bool value) noexcept
     {
         const Block mask = (Block(1) << (index % kBitSize<Block>));
         if (value)
@@ -64,28 +67,20 @@ class DynamicBitSet
      *
      * If `index` is `false` then out of bounds is a no-op(intended).
      */
-    constexpr void ResizeAndSet(std::size_t index, bool value) noexcept
+    constexpr void insert_resizing(std::size_t index, bool value) noexcept
     {
-        if (Size() <= index)
+        if (size() <= index)
         {
             if (value)
-            {
-                Resize(index + 1, false); // Resize so it fits.
-            }
+                resize(index + 1, false); // Resize so it fits.
             else
-            {
                 return; // No-op.
-            }
         }
 
-        Set(index, value);
+        insert(index, value);
     }
 
-    /**
-     * Returns the state of the bit.
-     * If the bit is out of bounds always returns `false`.
-     */
-    bool Get(std::size_t index) const noexcept
+    bool contains(std::size_t index) const noexcept
     {
         if (index >= m_sizeInBits)
         {
@@ -95,14 +90,23 @@ class DynamicBitSet
         return Block(1) & (m_blocks[index / kBitSize<Block>] >> (index % kBitSize<Block>));
     }
 
-    void Resize(std::size_t size, bool one)
+    /**
+     * Returns the state of the bit.
+     * If the bit is out of bounds always returns `false`.
+     */
+    bool operator[](std::size_t index) const noexcept
+    {
+        return contains(index);
+    }
+
+    void resize(std::size_t size, bool one)
     {
         const auto blocksSize = (size + kBitSize<Block> - 1) / kBitSize<Block>; // div_ceil
         m_blocks.resize(blocksSize, one ? Block(~0) : Block(0));
         m_sizeInBits = size;
     }
 
-    std::size_t Size() const noexcept
+    std::size_t size() const noexcept
     {
         return m_sizeInBits;
     }
@@ -162,7 +166,8 @@ class DynamicBitSet<Block, Allocator>::BasicIterator
     std::size_t m_bit;
     bool m_flip;
 
-    template <bool kIncrementBeforeStarting> void FindBit()
+    template <bool kIncrementBeforeStarting>
+    void FindBit()
     {
         if (kIncrementBeforeStarting)
             ++m_bit;

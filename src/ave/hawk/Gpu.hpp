@@ -3,9 +3,7 @@
 #include "Error.hpp"
 
 #include <expected>
-#include <memory>
-#include <vulkan/vulkan.hpp>
-#include <vulkan/vulkan_raii.hpp>
+#include <vulkan/vulkan.h>
 
 namespace ave::hawk
 {
@@ -15,9 +13,8 @@ class Gpu
     std::expected<Gpu, Error> Create() noexcept;
 
   private:
-    vk::raii::Context m_context;
-    vk::raii::Instance m_instance;
-    vk::raii::SurfaceKHR m_surface;
-    vk::raii::SwapchainKHR m_device;
+    VkInstance m_instance;
+    VkSurfaceKHR m_surface;
+    VkSwapchainKHR m_device;
 };
 } // namespace ave::hawk

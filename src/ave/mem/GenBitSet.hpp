@@ -23,8 +23,7 @@ class GenBitSet
     GenBitSet() noexcept(noexcept(Allocator())) = default;
 
     explicit GenBitSet(const Allocator &alloc) noexcept : m_bitset(alloc)
-    {
-    }
+    {}
 
     std::optional<GenBit> Acquire();
     bool Release(GenBit);

@@ -2,6 +2,7 @@
 
 #include "Common.hpp"
 #include "ave/core/ControlFlow.hpp"
+#include "ave/core/Log.hpp"
 #include "ave/mem/AtomicTuple.hpp"
 
 #include <atomic>
@@ -33,8 +34,7 @@ class ConcurrentVector
     using allocator_type = Allocator;
 
     ConcurrentVector() : m_blocks(nullptr), m_sizeAndReserve(0, 0)
-    {
-    }
+    {}
 
     ~ConcurrentVector()
     {
@@ -65,8 +65,7 @@ class ConcurrentVector
         : m_allocator(std::move(other.m_allocator)),
           m_blocks(std::exchange(other.m_blocks, nullptr)),
           m_sizeAndReserve(other.m_sizeAndReserve.exchange(0, 0, std::memory_order::seq_cst))
-    {
-    }
+    {}
 
     size_type capacity() const
     {
@@ -94,7 +93,8 @@ class ConcurrentVector
      */
     template <typename F>
     constexpr std::expected<void, size_type> resize(
-        std::uint32_t wantSize, F &&make_element = []() { return value_type{}; }
+        std::uint32_t wantSize,
+        F &&make_element = []() { return value_type{}; }
     )
         requires std::same_as<std::invoke_result_t<F>, value_type>
     {

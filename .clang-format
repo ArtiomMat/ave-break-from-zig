@@ -3,4 +3,10 @@ ColumnLimit: 100
 BreakTemplateDeclarations: Yes
 ReflowComments: true
 BinPackArguments: false
+BinPackParameters: false
+AllowAllParametersOfDeclarationOnNextLine: false
 AlignAfterOpenBracket: BlockIndent
+BreakBeforeBraces: Custom
+BraceWrapping:
+  AfterFunction: true
+  SplitEmptyFunction: false

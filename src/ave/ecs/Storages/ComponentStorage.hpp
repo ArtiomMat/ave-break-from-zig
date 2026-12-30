@@ -15,53 +15,58 @@ namespace ave::ecs
 template <typename T>
 class ComponentStorage : public IComponentStorage
 {
-public:
-  ComponentStorage() = default;
+  public:
+    ComponentStorage() = default;
 
-  void Push(Entity entity, T&& component);
-  void Push(Entity entity, const void* component) override;
-
-  // void Pop(Entity entity)
-
-private:
-  struct Slot
-  {
-    alignas(T) std::byte buffer[sizeof(T)];
-
-    void Set(T&& component)
+    void Push(Entity entity, T &&component)
     {
-      std::copy(buffer, component);
+        const auto slotIndex = entity.genBit.i;
+
+        if (m_entityBitset[slotIndex])
+            m_slots[slotIndex].Destroy();
+
+        m_slots[slotIndex].Construct(std::move(component));
+        m_entityMap[slotIndex] = &m_slots[slotIndex];
+        m_entityBitset.insert_resizing(slotIndex, true);
     }
 
-    void Destruct()
+    void Push(Entity entity, void *component) override
     {
-      T::~T(buffer);
+        Push(entity, std::move(*static_cast<T *>(component)));
     }
-  };
 
-  /**
-   * A map between an entity an `Entity`'s bit index part of the slot pointer.
-   */
-  absl::flat_hash_map<std::size_t, Slot*> m_entityMap;
-  /**
-   * Each bit here corresponds to an `Entity`'s bit index part of the
-   * generational bit. This allows us to intersect other component storage
-   * bitsets to narrow down how many entities we need to iterate during queries.
-   */
-  mem::DynamicBitSet<> m_entityBitset;
-  std::vector<Slot> m_slots;
+    void Pop(Entity) override
+    {}
+
+    // void Pop(Entity entity)
+
+  private:
+    struct Slot
+    {
+        alignas(T) std::byte buffer[sizeof(T)];
+
+        void Construct(T &&component)
+        {
+            std::construct_at(reinterpret_cast<T *>(buffer), std::move(component));
+        }
+
+        void Destroy()
+        {
+            std::destroy_at(reinterpret_cast<T *>(buffer));
+        }
+    };
+
+    /**
+     * A map between an entity an `Entity`'s bit index part of the slot pointer.
+     */
+    absl::flat_hash_map<std::size_t, Slot *> m_entityMap;
+    /**
+     * Each bit here corresponds to an `Entity`'s bit index part of the
+     * generational bit. This allows us to intersect other component storage
+     * bitsets to narrow down how many entities we need to iterate during queries.
+     */
+    mem::DynamicBitSet<> m_entityBitset;
+    std::vector<Slot> m_slots;
 };
 
-template <typename T>
-void ComponentStorage<T>::Push(Entity entity, T&& component)
-{
-  if (m_entityBitset.Get(entity.genBit.i)) {
-    m_slots[entity.genBit.i].Destruct();
-  }
-
-  m_slots.push_back(std::forward(component));
-  m_entityMap.insert(entity.genBit.i, &m_slots.back());
-  m_entityBitset.ResizeAndSet(entity.genBit.i, true);
-}
-
-}  // namespace ave::ecs
+} // namespace ave::ecs

@@ -9,8 +9,11 @@ namespace ave::ecs
  */
 class IComponentStorage
 {
-public:
-  virtual void Pop(Entity) = 0;
-  virtual void Push(Entity, const void* data) = 0;
+  public:
+    virtual ~IComponentStorage()
+    {}
+
+    virtual void Pop(Entity) = 0;
+    virtual void Push(Entity, void *data) = 0;
 };
-}  // namespace ave::ecs
+} // namespace ave::ecs
