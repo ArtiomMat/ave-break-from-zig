@@ -12,11 +12,10 @@
 #include <format>
 #include <source_location>
 #include <string>
-#include <type_traits>
 #include <utility>
 
 /**
- * Most useful for logs but also very useful for verbose debug/trace level logs
+ * Only evaluates expression if in debug. Useful for debug logging.
  */
 #ifndef NDEBUG
 #define AVE_IN_DEBUG(X) X
@@ -24,29 +23,25 @@
 #define AVE_IN_DEBUG(X)
 #endif
 
-#define AVE_ASSERT(COND, ...)                                                                 \
+#define AVE_ASSERT(COND, ...)                                                                      \
     ave::core::Assert(COND, std::source_location::current() __VA_OPT__(, ) __VA_ARGS__)
-#define AVE_ASSERT_EQ(A, B, ...)                                                              \
-    ave::core::AssertEq(                                                                           \
-        A, B, #A, #B, std::source_location::current() __VA_OPT__(, ) __VA_ARGS__              \
-    )
-#define AVE_ASSERT_NEQ(A, B, ...)                                                             \
-    ave::core::AssertNeq(                                                                          \
-        A, B, #A, #B, std::source_location::current() __VA_OPT__(, ) __VA_ARGS__              \
-    )
+#define AVE_ASSERT_EQ(A, B, ...)                                                                   \
+    ave::core::AssertEq(A, B, #A, #B, std::source_location::current() __VA_OPT__(, ) __VA_ARGS__)
+#define AVE_ASSERT_NEQ(A, B, ...)                                                                  \
+    ave::core::AssertNeq(A, B, #A, #B, std::source_location::current() __VA_OPT__(, ) __VA_ARGS__)
 
-#define AVE_ASSERT_DEBUG(COND, ...)                                                           \
-    AVE_IN_DEBUG(AVE_ASSERT(COND __VA_OPT__(, ) __VA_ARGS__))
-#define AVE_ASSERT_EQ_DEBUG(A, B, ...)                                                        \
-    AVE_IN_DEBUG(AVE_ASSERT_EQ(A, B __VA_OPT__(, ) __VA_ARGS__))
-#define AVE_ASSERT_NEQ_DEBUG(A, B, ...)                                                       \
+#define AVE_ASSERT_DEBUG(COND, ...) AVE_IN_DEBUG(AVE_ASSERT(COND __VA_OPT__(, ) __VA_ARGS__))
+#define AVE_ASSERT_EQ_DEBUG(A, B, ...) AVE_IN_DEBUG(AVE_ASSERT_EQ(A, B __VA_OPT__(, ) __VA_ARGS__))
+#define AVE_ASSERT_NEQ_DEBUG(A, B, ...)                                                            \
     AVE_IN_DEBUG(AVE_ASSERT_NEQ(A, B __VA_OPT__(, ) __VA_ARGS__))
 
 namespace ave::core
 {
 template <typename... Args>
-[[noreturn]] static inline void Abort(
-    std::source_location loc, std::format_string<Args...> fmt = "", Args &&...args
+[[noreturn]] inline void Abort(
+    std::source_location loc,
+    std::format_string<Args...> fmt = "",
+    Args &&...args
 )
 {
     Log(loc).Fatal(fmt, args...);
@@ -54,16 +49,17 @@ template <typename... Args>
 }
 
 template <typename... Args>
-static inline void Assert(
-    bool condition, std::source_location loc, std::format_string<Args...> fmt = "", Args &&...args
+inline void Assert(
+    bool condition,
+    std::source_location loc,
+    std::format_string<Args...> fmt = "",
+    Args &&...args
 )
 {
     if (!condition)
     {
-        const std::string msg = std::format(
-            "Assertion failed: {}",
-            std::format(fmt, std::forward<Args>(args)...)
-        );
+        const std::string msg =
+            std::format("Assertion failed: {}", std::format(fmt, std::forward<Args>(args)...));
         Abort(loc, "{}", msg);
     }
 }
@@ -79,25 +75,20 @@ std::string ToDebugString(const T &value)
         return "<unprintable>";
 }
 
-// Sign-safe comparison for integers, plain == otherwise.
-template <typename L, typename R>
-constexpr bool Equal(const L &lhs, const R &rhs)
-{
-    constexpr bool lInt = std::is_integral_v<L> && !std::is_same_v<L, bool>;
-    constexpr bool rInt = std::is_integral_v<R> && !std::is_same_v<R, bool>;
-    if constexpr (lInt && rInt)
-        return std::cmp_equal(lhs, rhs);
-    else
-        return lhs == rhs;
-}
 } // namespace
+
 template <typename L, typename R, typename... Args>
-static inline void AssertEq(
-    const L &lhs, const R &rhs, const char *lhsStr, const char *rhsStr, std::source_location loc,
-    std::format_string<Args...> fmt = "", Args &&...args
+inline void AssertEq(
+    const L &lhs,
+    const R &rhs,
+    const char *lhsStr,
+    const char *rhsStr,
+    std::source_location loc,
+    std::format_string<Args...> fmt = "",
+    Args &&...args
 )
 {
-    if (!Equal(lhs, rhs))
+    if (lhs != rhs)
     {
         const std::string msg = std::format(
             "Assertion failed({} == {} : {} == {}): {}",
@@ -112,12 +103,17 @@ static inline void AssertEq(
 }
 
 template <typename L, typename R, typename... Args>
-static inline void AssertNeq(
-    const L &lhs, const R &rhs, const char *lhsStr, const char *rhsStr, std::source_location loc,
-    std::format_string<Args...> fmt = "", Args &&...args
+inline void AssertNeq(
+    const L &lhs,
+    const R &rhs,
+    const char *lhsStr,
+    const char *rhsStr,
+    std::source_location loc,
+    std::format_string<Args...> fmt = "",
+    Args &&...args
 )
 {
-    if (Equal(lhs, rhs))
+    if (lhs == rhs)
     {
         const std::string msg = std::format(
             "Assertion failed: ({} != {} : {} != {}): {}",

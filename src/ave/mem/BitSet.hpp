@@ -26,13 +26,13 @@ class DynamicBitSet
     class BasicIterator;
 
     template <std::size_t N = 8>
-    BasicIterator<N> begin()
+    BasicIterator<N> begin() const
     {
         return BasicIterator<N>(m_blocks, false);
     }
 
     template <std::size_t N = 8>
-    BasicIterator<N> end()
+    BasicIterator<N> end() const
     {
         return BasicIterator<N>::EndFor(m_sizeInBits);
     }

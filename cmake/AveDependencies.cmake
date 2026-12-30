@@ -6,24 +6,27 @@ include_guard(GLOBAL)
 # ---------------------------------------------------------------------------
 add_library(ave_vendor_headers INTERFACE)
 add_library(ave::vendor_headers ALIAS ave_vendor_headers)
-target_include_directories(ave_vendor_headers SYSTEM INTERFACE
-                           "${AVE_VENDOR_DIR}/include")
+target_include_directories(ave_vendor_headers SYSTEM INTERFACE "${AVE_VENDOR_DIR}/include")
 
 # ---------------------------------------------------------------------------
 # Abseil (absl::flat_hash_map & friends), fetched at configure time.
 # FIND_PACKAGE_ARGS makes FetchContent try a system Abseil first and only
 # download if find_package(absl CONFIG) fails.
+#
+# Plain variables, not FORCE'd cache entries. CMP0077 (NEW, via our
+# cmake_minimum_required) makes the subproject's option() honour them, and
+# later dependencies (Catch2, etc.) don't get their cache settings overwritten.
 # ---------------------------------------------------------------------------
 include(FetchContent)
 
-set(ABSL_PROPAGATE_CXX_STD ON  CACHE BOOL "" FORCE)  # inherit our CMAKE_CXX_STANDARD
-set(ABSL_BUILD_TESTING     OFF CACHE BOOL "" FORCE)  # no gtest / absl tests
-set(ABSL_ENABLE_INSTALL    OFF CACHE BOOL "" FORCE)  # don't pollute our install rules
-set(BUILD_TESTING          OFF CACHE BOOL "" FORCE)
+set(ABSL_PROPAGATE_CXX_STD ON)   # inherit our CMAKE_CXX_STANDARD
+set(ABSL_BUILD_TESTING     OFF)  # no absl tests
+set(ABSL_ENABLE_INSTALL    OFF)  # don't pollute our install rules
 
 FetchContent_Declare(
     abseil
     URL      https://github.com/abseil/abseil-cpp/archive/refs/tags/20260526.0.tar.gz
+    # URL_HASH SHA256=<pin this once verified>   # supply-chain integrity
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
     SYSTEM
     EXCLUDE_FROM_ALL
@@ -60,7 +63,7 @@ function(ave_use_library target)
     if(AVE_VENDORED_${id})
       add_library(${target} UNKNOWN IMPORTED)
       set_target_properties(${target} PROPERTIES IMPORTED_LOCATION "${AVE_VENDORED_${id}}")
-      target_link_libraries(${target} INTERFACE ave_vendor_headers)
+      target_link_libraries(${target} INTERFACE ave::vendor_headers)
       message(STATUS "  ${target}: vendored (${AVE_VENDORED_${id}})")
       return()
     endif()
@@ -98,9 +101,10 @@ ave_use_library(Opus::opus     CONFIG Opus   PKGCONFIG opus    LIB opus)
 ave_use_library(Ogg::ogg       CONFIG Ogg    PKGCONFIG ogg     LIB ogg)
 ave_use_library(OpenAL::OpenAL CONFIG OpenAL PKGCONFIG openal  LIB OpenAL32 openal soft_oal)
 ave_use_library(WebP::webp     CONFIG WebP   PKGCONFIG libwebp LIB webp libwebp)
+# Homebrew's Lua formula may not ship lua5.4.pc, so the FindLua fallback below covers that case.
 ave_use_library(Lua::Lua                     PKGCONFIG lua5.4  LIB lua lua54 lua5.4)
 
-# Lua: last resort is CMake's FindLua module, which gives variables, not a target.
+# Last resort: CMake's FindLua module gives variables, not a target.
 if(NOT TARGET Lua::Lua)
   find_package(Lua QUIET)
   if(LUA_FOUND OR Lua_FOUND)
@@ -127,57 +131,43 @@ if(_ave_missing)
 endif()
 
 # ---------------------------------------------------------------------------
-# Vulkan (via Vulkan Loader; future-proof for macOS + KosmicKrisp ICD)
+# Vulkan (via the Vulkan Loader; future-proof for macOS + KosmicKrisp ICD)
 #
-# On macOS, we link against the Vulkan Loader (libvulkan.dylib from Homebrew
-# or the LunarG SDK), NOT directly against a driver/ICD. At runtime, the
-# loader selects KosmicKrisp via its ICD manifest (VK_DRIVER_FILES).
+# On macOS we link the Vulkan Loader (libvulkan.dylib from Homebrew or the LunarG SDK),
+# NOT a driver/ICD. At runtime the loader selects KosmicKrisp via its ICD manifest.
 # ---------------------------------------------------------------------------
 option(AVE_REQUIRE_VULKAN "Fail configuration if Vulkan is missing" ON)
 option(AVE_VULKAN_USE_VOLK "Use vendored volk meta-loader instead of linking libvulkan directly" OFF)
 
-# Try to find system Vulkan SDK / headers + loader
 find_package(Vulkan QUIET)
 
-# Create an umbrella interface target so engine code just links `ave::vulkan`
+# Umbrella interface target: engine code links `ave::vulkan`.
 add_library(ave_vulkan INTERFACE)
 add_library(ave::vulkan ALIAS ave_vulkan)
 
 if(Vulkan_FOUND OR TARGET Vulkan::Headers)
   if(AVE_NO_EXCEPTIONS)
-    target_compile_definitions(ave_options INTERFACE
-      VULKAN_HPP_NO_EXCEPTIONS
-    )
+    target_compile_definitions(ave_options INTERFACE VULKAN_HPP_NO_EXCEPTIONS)
   endif()
 
   if(AVE_VULKAN_USE_VOLK)
-    # Using volk: only need Vulkan headers, no direct link to vulkan-1 / libvulkan
-    if(TARGET Vulkan::Headers)
-      target_link_libraries(ave_vulkan INTERFACE Vulkan::Headers)
-    else()
-      target_include_directories(ave_vulkan SYSTEM INTERFACE ${Vulkan_INCLUDE_DIRS})
-    endif()
-    target_compile_definitions(ave_vulkan INTERFACE AVE_VULKAN_USE_VOLK=1)
+    # volk resolves entry points itself. The header checks VK_NO_PROTOTYPES with
+    # #if defined, so it must be a bare define: VK_NO_PROTOTYPES=0 still counts.
+    target_link_libraries(ave_vulkan INTERFACE Vulkan::Headers)
+    target_compile_definitions(ave_vulkan INTERFACE AVE_VULKAN_USE_VOLK=1 VK_NO_PROTOTYPES)
     message(STATUS "  ave::vulkan: headers only (volk meta-loader enabled)")
   else()
     target_link_libraries(ave_vulkan INTERFACE Vulkan::Vulkan)
     message(STATUS "  ave::vulkan: Vulkan::Vulkan (${Vulkan_LIBRARIES})")
   endif()
 
-  target_compile_definitions(ave_vulkan INTERFACE
-    AVE_HAS_VULKAN=1
-    VK_NO_PROTOTYPES=$<BOOL:${AVE_VULKAN_USE_VOLK}>
-  )
+  target_compile_definitions(ave_vulkan INTERFACE AVE_HAS_VULKAN=1)
 
-  # -------------------------------------------------------------------------
-  # macOS / KosmicKrisp future-proofing
-  # -------------------------------------------------------------------------
   if(APPLE)
-    # KosmicKrisp runs via Vulkan Portability / Metal underneath.
-    # Define a platform flag so renderer init can safely request
-    # VK_KHR_portability_enumeration if the loader reports it.
+    # If we ever want MoltenVK this is useful. The flag lets renderer init
+    # request VK_KHR_portability_enumeration when the loader reports it.
     target_compile_definitions(ave_vulkan INTERFACE AVE_VULKAN_APPLE=1)
-    message(STATUS "  ave::vulkan (macOS): configured for Vulkan Loader / KosmicKrisp ICD")
+    message(STATUS "  ave::vulkan (macOS): configured for Vulkan Loader / MoltenVK ICD")
   endif()
 elseif(AVE_REQUIRE_VULKAN)
   message(FATAL_ERROR
@@ -188,3 +178,29 @@ elseif(AVE_REQUIRE_VULKAN)
 else()
   message(STATUS "  ave::vulkan: not found (building without Vulkan)")
 endif()
+
+# ---------------------------------------------------------------------------
+# Runtime libraries: prebuilt shared libs in src/vendor/lib/<tag>/ must sit next to
+# the executable, because the loader can't find them there otherwise. ave_copy_runtime_libs()
+# copies them into the executable's output folder after each build.
+# ---------------------------------------------------------------------------
+if(WIN32)
+  file(GLOB AVE_VENDORED_RUNTIME_LIBS CONFIGURE_DEPENDS "${AVE_VENDOR_LIB_DIR}/*.dll")
+elseif(APPLE)
+  file(GLOB AVE_VENDORED_RUNTIME_LIBS CONFIGURE_DEPENDS "${AVE_VENDOR_LIB_DIR}/*.dylib")
+else()
+  file(GLOB AVE_VENDORED_RUNTIME_LIBS CONFIGURE_DEPENDS
+       "${AVE_VENDOR_LIB_DIR}/*.so"
+       "${AVE_VENDOR_LIB_DIR}/*.so.*")
+endif()
+
+function(ave_copy_runtime_libs target)
+  if(NOT AVE_VENDORED_RUNTIME_LIBS)
+    return()
+  endif()
+  add_custom_command(TARGET ${target} POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            ${AVE_VENDORED_RUNTIME_LIBS}
+            "$<TARGET_FILE_DIR:${target}>"
+    VERBATIM)
+endfunction()
