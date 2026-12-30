@@ -26,12 +26,12 @@ int main()
 
     // AVE_ASSERT(0);
 
-    ave::mem::Pool<int> myPool;
-    auto myHandle = myPool.Acquire(1);
+    ave::mem::Pool<> myPool;
+    auto myHandle = myPool.Acquire();
     AVE_ASSERT(myPool.Release(myHandle));
 
-    ave::ecs::World world;
-    world.AddComponent(ave::ecs::Entity{}, 123);
+    // ave::ecs::World world;
+    // world.AddComponent(ave::ecs::Entity{}, 123);
 
     std::vector<int> c;
 
