@@ -20,7 +20,7 @@ class ComponentStorage : public IComponentStorage
 
     void Push(Entity entity, T &&component)
     {
-        const auto slotIndex = entity.genBit.i;
+        const auto slotIndex = entity.genBit.bit;
 
         if (m_entityBitset[slotIndex])
             m_slots[slotIndex].Destroy();

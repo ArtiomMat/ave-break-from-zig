@@ -10,6 +10,7 @@
 #include <optional>
 #include <utility>
 #include <vector>
+#include <new>
 
 namespace ave::mem
 {
@@ -61,14 +62,20 @@ class VoidPool
     std::vector<std::uint32_t> m_gens;
 };
 
-template <typename T = void>
+template <typename T = void, typename Allocator = std::allocator<T>>
 class Pool : private VoidPool
 {
   public:
+    using allocator_type = Allocator;
     using VoidPool::Handle;
 
-    Pool() : m_slots(std::make_unique_for_overwrite<Slot[]>(0))
+    Pool() = default;
+
+    explicit Pool(const Allocator &allocator) : m_allocator(allocator)
     {}
+
+    Pool(const Pool &) = delete;
+    Pool &operator=(const Pool &) = delete;
 
     ~Pool() noexcept
     {
@@ -79,6 +86,12 @@ class Pool : private VoidPool
                 continue;
             m_slots[i].Destroy();
         }
+        DeallocateSlots(m_slots, capacity);
+    }
+
+    Allocator get_allocator() const
+    {
+        return m_allocator;
     }
 
     std::size_t Capacity()
@@ -93,7 +106,7 @@ class Pool : private VoidPool
     Handle Acquire(Args &&...args)
     {
         const Handle handle = VoidPool::Acquire([&, this](auto oldCapacity, auto newCapacity) {
-            auto slots = std::make_unique_for_overwrite<Slot[]>(newCapacity);
+            Slot *slots = AllocateSlots(newCapacity);
 
             for (std::size_t i = 0; i < oldCapacity; ++i)
             {
@@ -102,7 +115,8 @@ class Pool : private VoidPool
                 slots[i].ConstructAndDestroy(m_slots[i]);
             }
 
-            m_slots = std::move(slots);
+            DeallocateSlots(m_slots, oldCapacity);
+            m_slots = slots;
         });
 
         m_slots[handle.bit].Construct(std::forward<Args>(args)...);
@@ -161,13 +175,37 @@ class Pool : private VoidPool
         }
     };
 
-    std::unique_ptr<Slot[]> m_slots;
+    using SlotAllocator = typename std::allocator_traits<Allocator>::template rebind_alloc<Slot>;
+
+    Slot *AllocateSlots(std::size_t count)
+    {
+        SlotAllocator allocator(m_allocator);
+        Slot *slots = std::allocator_traits<SlotAllocator>::allocate(allocator, count);
+        for (std::size_t i = 0; i < count; ++i)
+            std::allocator_traits<SlotAllocator>::construct(allocator, &slots[i]);
+        return slots;
+    }
+
+    void DeallocateSlots(Slot *slots, std::size_t count) noexcept
+    {
+        if (slots == nullptr)
+            return;
+
+        SlotAllocator allocator(m_allocator);
+        for (std::size_t i = 0; i < count; ++i)
+            std::allocator_traits<SlotAllocator>::destroy(allocator, &slots[i]);
+        std::allocator_traits<SlotAllocator>::deallocate(allocator, slots, count);
+    }
+
+    Allocator m_allocator{};
+    Slot *m_slots = nullptr;
 };
 
-template <>
-class Pool<void> : public VoidPool
+template <typename Allocator>
+class Pool<void, Allocator> : public VoidPool
 {
   public:
+    using allocator_type = Allocator;
     using VoidPool::Acquire;
     using VoidPool::Capacity;
     using VoidPool::Get;

@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <memory_resource>
 #include <utility>
 #include <vector>
 
@@ -66,6 +67,81 @@ struct Pair
 struct OverAligned
 {
     alignas(64) std::uint64_t data = 0;
+};
+
+struct AllocatorStats
+{
+    int allocations = 0;
+    int deallocations = 0;
+    int live = 0;
+    std::size_t allocated_elements = 0;
+};
+
+template <typename T>
+class TrackingAllocator
+{
+  public:
+    using value_type = T;
+
+    AllocatorStats *stats = nullptr;
+
+    TrackingAllocator() = default;
+
+    explicit TrackingAllocator(AllocatorStats &stats) : stats(&stats)
+    {}
+
+    template <typename U>
+    TrackingAllocator(const TrackingAllocator<U> &other) noexcept : stats(other.stats)
+    {}
+
+    T *allocate(std::size_t n)
+    {
+        ++stats->allocations;
+        ++stats->live;
+        stats->allocated_elements += n;
+        return std::allocator<T>{}.allocate(n);
+    }
+
+    void deallocate(T *p, std::size_t n) noexcept
+    {
+        ++stats->deallocations;
+        --stats->live;
+        std::allocator<T>{}.deallocate(p, n);
+    }
+
+    template <typename U>
+    bool operator==(const TrackingAllocator<U> &other) const
+    {
+        return stats == other.stats;
+    }
+};
+
+class CountingMemoryResource : public std::pmr::memory_resource
+{
+  public:
+    int allocations = 0;
+    int deallocations = 0;
+    int live = 0;
+
+  private:
+    void *do_allocate(std::size_t bytes, std::size_t alignment) override
+    {
+        ++allocations;
+        ++live;
+        return std::pmr::new_delete_resource()->allocate(bytes, alignment);
+    }
+
+    void do_deallocate(void *p, std::size_t bytes, std::size_t alignment) override
+    {
+        ++deallocations;
+        --live;
+        std::pmr::new_delete_resource()->deallocate(p, bytes, alignment);
+    }
+
+    bool do_is_equal(const std::pmr::memory_resource &other) const noexcept override
+    {
+        return this == &other;
+    }
 };
 
 TEST(VoidPoolTest, DefaultConstructedIsEmpty)
@@ -489,6 +565,67 @@ TEST(PoolTest, ManyObjectsAcrossMultipleGrowths)
 
     EXPECT_EQ(Tracked::live, 0);
     EXPECT_EQ(Tracked::constructions, Tracked::destructions);
+}
+
+TEST(PoolTest, AcceptsStatefulAllocator)
+{
+    Tracked::Reset();
+    AllocatorStats stats;
+    {
+        Pool<Tracked, TrackingAllocator<Tracked>> pool{TrackingAllocator<Tracked>{stats}};
+        EXPECT_EQ(pool.get_allocator().stats, &stats);
+
+        auto first = pool.Acquire(1);
+        EXPECT_EQ(pool.Get(first)->value, 1);
+        EXPECT_EQ(pool.Capacity(), 4u);
+        EXPECT_EQ(stats.allocations, 1);
+        EXPECT_EQ(stats.deallocations, 0);
+        EXPECT_EQ(stats.live, 1);
+        EXPECT_EQ(stats.allocated_elements, 4u);
+
+        for (int i = 1; i < 4; ++i)
+        {
+            pool.Acquire(i);
+        }
+        EXPECT_EQ(pool.Capacity(), 4u);
+        EXPECT_EQ(stats.allocations, 1);
+
+        pool.Acquire(4);
+        EXPECT_EQ(pool.Capacity(), 8u);
+        EXPECT_EQ(stats.allocations, 2);
+        EXPECT_EQ(stats.deallocations, 1);
+        EXPECT_EQ(stats.live, 1);
+        EXPECT_EQ(stats.allocated_elements, 12u);
+        EXPECT_EQ(Tracked::live, 5);
+    }
+
+    EXPECT_EQ(Tracked::live, 0);
+    EXPECT_EQ(stats.live, 0);
+    EXPECT_EQ(stats.allocations, stats.deallocations);
+}
+
+TEST(PoolTest, AcceptsPmrAllocator)
+{
+    CountingMemoryResource resource;
+    {
+        Pool<int, std::pmr::polymorphic_allocator<int>> pool{
+            std::pmr::polymorphic_allocator<int>{&resource}
+        };
+
+        for (int i = 0; i < 5; ++i)
+        {
+            auto handle = pool.Acquire(i);
+            ASSERT_NE(pool.Get(handle), nullptr);
+            EXPECT_EQ(*pool.Get(handle), i);
+        }
+
+        EXPECT_EQ(pool.Capacity(), 8u);
+        EXPECT_EQ(resource.allocations, 2);
+        EXPECT_EQ(resource.live, 1);
+    }
+
+    EXPECT_EQ(resource.live, 0);
+    EXPECT_EQ(resource.allocations, resource.deallocations);
 }
 
 } // namespace

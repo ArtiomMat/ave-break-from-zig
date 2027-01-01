@@ -1,11 +1,11 @@
 #pragma once
 
-#include "ave/mem/GenBitSet.hpp"
+#include "ave/mem/Pool.hpp"
 
 namespace ave::ecs
 {
 struct Entity
 {
-    mem::GenBit genBit;
+    mem::Pool<>::Handle genBit;
 };
 } // namespace ave::ecs
