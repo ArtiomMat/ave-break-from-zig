@@ -1,8 +1,6 @@
 #pragma once
 
-#include "Common.hpp"
 #include "ave/core/ControlFlow.hpp"
-#include "ave/core/Log.hpp"
 #include "ave/mem/AtomicTuple.hpp"
 
 #include <atomic>
@@ -62,10 +60,14 @@ class ConcurrentVector
     ConcurrentVector &operator=(const ConcurrentVector &) = delete;
 
     ConcurrentVector(ConcurrentVector &&other)
-        : m_allocator(std::move(other.m_allocator)),
-          m_blocks(std::exchange(other.m_blocks, nullptr)),
-          m_sizeAndReserve(other.m_sizeAndReserve.exchange(0, 0, std::memory_order::seq_cst))
-    {}
+        : m_sizeAndReserve(other.m_sizeAndReserve.exchange(0, 0, std::memory_order::seq_cst)),
+          m_allocator(std::move(other.m_allocator))
+    {
+        auto [size, reserved] = m_sizeAndReserve.load(std::memory_order_relaxed);
+
+        for (size_type i = 0; i < size; ++i)
+            m_blocks[i].store(other.m_blocks[i].exchange(nullptr));
+    }
 
     size_type capacity() const
     {
@@ -154,7 +156,7 @@ class ConcurrentVector
             auto *block = m_blocks[block_i].load(std::memory_order_relaxed);
             AVE_ASSERT_DEBUG(block, "Block is a valid pointer");
 
-            std::construct_at(&block[relative_i], make_element());
+            ::new (static_cast<void*>(&block[relative_i])) T(make_element());
         }
 
         // Update size and reserve
@@ -173,10 +175,12 @@ class ConcurrentVector
     }
 
     template <typename Self>
-    value_type &&operator[](this Self &&self, size_type i)
+    decltype(auto) operator[](this Self &&self, size_type i)
     {
         std::atomic_thread_fence(std::memory_order_acquire);
-        std::forward<Self>(self.m_blocks[BlockIndexFor(i)][RelativeIndex(i)]);
+        return std::forward_like<Self>(
+            self.m_blocks[BlockIndexFor(i)].load(std::memory_order_acquire)[RelativeIndex(i)]
+        );
     }
 
   private:

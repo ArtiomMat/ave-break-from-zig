@@ -26,3 +26,10 @@ include(AveDependencies)
 
 add_subdirectory(src/ave)
 add_subdirectory(src/game)
+
+option(AVE_BUILD_TESTS "Build unit tests" ${PROJECT_IS_TOP_LEVEL})
+if(AVE_BUILD_TESTS)
+  enable_testing()
+  include(AveTesting)
+  add_subdirectory(src/ave/tests)
+endif()

@@ -25,10 +25,15 @@ int main()
     Log().Error("Let's RAVE");
 
     // AVE_ASSERT(0);
+    ave::mem::Pool<std::string> pool;
+    const std::string text(100, 'x'); // long enough to defeat SSO
 
-    ave::mem::Pool<> myPool;
-    auto myHandle = myPool.Acquire();
-    AVE_ASSERT(myPool.Release(myHandle));
+    const auto first = pool.Acquire(text);
+    for (std::size_t live = 1; live < pool.Capacity(); ++live)
+        pool.Acquire(text);
+
+    const auto copy = pool.Acquire(std::string(100, 'x'));
+    AVE_ASSERT(*pool.Get(copy) == text);
 
     // ave::ecs::World world;
     // world.AddComponent(ave::ecs::Entity{}, 123);
