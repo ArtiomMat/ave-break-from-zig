@@ -24,7 +24,7 @@
 #endif
 
 #define AVE_ASSERT(COND, ...)                                                                      \
-    ave::core::Assert(COND, std::source_location::current() __VA_OPT__(, ) __VA_ARGS__)
+    ave::core::Assert(COND, #COND, std::source_location::current() __VA_OPT__(, ) __VA_ARGS__)
 #define AVE_ASSERT_EQ(A, B, ...)                                                                   \
     ave::core::AssertEq(A, B, #A, #B, std::source_location::current() __VA_OPT__(, ) __VA_ARGS__)
 #define AVE_ASSERT_NEQ(A, B, ...)                                                                  \
@@ -51,6 +51,7 @@ template <typename... Args>
 template <typename... Args>
 inline void Assert(
     bool condition,
+    const char *conditionStr,
     std::source_location loc,
     std::format_string<Args...> fmt = "",
     Args &&...args
@@ -58,8 +59,9 @@ inline void Assert(
 {
     if (!condition)
     {
-        const std::string msg =
-            std::format("Assertion failed: {}", std::format(fmt, std::forward<Args>(args)...));
+        const std::string msg = std::format(
+            "Assertion failed({}): {}", conditionStr, std::format(fmt, std::forward<Args>(args)...)
+        );
         Abort(loc, "{}", msg);
     }
 }
@@ -116,10 +118,11 @@ inline void AssertNeq(
     if (lhs == rhs)
     {
         const std::string msg = std::format(
-            "Assertion failed: ({} != {} : {} != {}): {}",
+            "Assertion failed({} != {} : {} != {}): {}",
             lhsStr,
             rhsStr,
             ToDebugString(lhs),
+            ToDebugString(rhs),
             std::format(fmt, std::forward<Args>(args)...)
         );
         Abort(loc, "{}", msg);

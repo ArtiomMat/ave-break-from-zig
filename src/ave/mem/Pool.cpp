@@ -27,7 +27,8 @@ VoidPool::Handle VoidPool::Acquire()
 
 bool VoidPool::Get(Handle handle)
 {
-    return !m_freeBitSet.contains(handle.bit) && m_gens[handle.bit] == handle.gen;
+    return handle.bit < Capacity() && !m_freeBitSet.contains(handle.bit) &&
+           m_gens[handle.bit] == handle.gen;
 }
 
 bool VoidPool::Release(Handle handle)

@@ -3,8 +3,13 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
+#include <memory>
+#include <mutex>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -72,6 +77,106 @@ void ResizeUntilAtLeast(Vec &vec, std::uint32_t target, F &&factory)
         std::this_thread::yield();
     }
 }
+
+struct BlockingAllocatorState
+{
+    std::mutex mutex;
+    std::condition_variable cv;
+    int allocate_calls = 0;
+    int pause_at_call = -1;
+    bool reached_pause = false;
+    bool release_pause = false;
+    int live_allocations = 0;
+};
+
+template <typename T>
+class BlockingAllocator
+{
+  public:
+    using value_type = T;
+
+    inline static BlockingAllocatorState *state = nullptr;
+
+    BlockingAllocator() = default;
+
+    template <typename U>
+    BlockingAllocator(const BlockingAllocator<U> &) noexcept
+    {}
+
+    T *allocate(std::size_t n)
+    {
+        if (state != nullptr)
+        {
+            auto *s = state;
+            std::unique_lock lock(s->mutex);
+            const int call_index = s->allocate_calls++;
+            ++s->live_allocations;
+            if (call_index == s->pause_at_call)
+            {
+                s->reached_pause = true;
+                s->cv.notify_all();
+                s->cv.wait(lock, [s] { return s->release_pause; });
+            }
+        }
+        return std::allocator<T>{}.allocate(n);
+    }
+
+    void deallocate(T *p, std::size_t n) noexcept
+    {
+        if (state != nullptr)
+        {
+            std::lock_guard lock(state->mutex);
+            --state->live_allocations;
+        }
+        std::allocator<T>{}.deallocate(p, n);
+    }
+};
+
+struct AllocatorStateScope
+{
+    BlockingAllocatorState *previous;
+
+    explicit AllocatorStateScope(BlockingAllocatorState *state)
+        : previous(BlockingAllocator<int>::state)
+    {
+        BlockingAllocator<int>::state = state;
+    }
+
+    ~AllocatorStateScope()
+    {
+        BlockingAllocator<int>::state = previous;
+    }
+};
+
+struct PausedThreadGuard
+{
+    BlockingAllocatorState &state;
+    std::thread &thread;
+    bool joined = false;
+
+    void ReleaseAndJoin()
+    {
+        if (joined)
+        {
+            return;
+        }
+        {
+            std::lock_guard lock(state.mutex);
+            state.release_pause = true;
+        }
+        state.cv.notify_all();
+        if (thread.joinable())
+        {
+            thread.join();
+        }
+        joined = true;
+    }
+
+    ~PausedThreadGuard()
+    {
+        ReleaseAndJoin();
+    }
+};
 
 TEST(ConcurrentVectorTest, DefaultConstructedIsEmpty)
 {
@@ -180,6 +285,86 @@ TEST(ConcurrentVectorTest, MoveConstructorTransfersOwnership)
     {
         EXPECT_EQ(dst[i], static_cast<int>(i));
     }
+}
+
+TEST(ConcurrentVectorTest, MoveConstructorWithMoreElementsThanDirectorySize)
+{
+    ConcurrentVector<int> src;
+    int next = 0;
+    constexpr std::uint32_t kCount = 33; // just over the default kDirectorySize
+    ASSERT_TRUE(src.resize(kCount, [&next]() { return next++; }).has_value());
+
+    ConcurrentVector<int> dst(std::move(src));
+    EXPECT_EQ(src.size(), 0u);
+    EXPECT_EQ(dst.size(), kCount);
+    if (dst.size() == kCount)
+    {
+        for (std::size_t i = 0; i < kCount; ++i)
+        {
+            EXPECT_EQ(dst[i], static_cast<int>(i));
+        }
+    }
+}
+
+TEST(ConcurrentVectorTest, ConcurrentResizeLoserDoesNotLeakOrCorruptState)
+{
+    BlockingAllocatorState state;
+    AllocatorStateScope state_scope(&state);
+    {
+        ConcurrentVector<int, 32, BlockingAllocator<int>> vec;
+        ASSERT_TRUE(vec.resize(3, [] { return 0; }).has_value());
+        ASSERT_EQ(state.allocate_calls, 3);
+
+        // Thread A wants 9, requiring blocks 3 and 4. Pause A while allocating
+        // block 4, after block 3 has been installed but before A reserves.
+        state.pause_at_call = 4;
+        std::expected<void, std::size_t> a_result;
+        std::thread a([&vec, &a_result] {
+            a_result = vec.resize(9, [] { return 1; });
+        });
+        PausedThreadGuard a_guard{state, a};
+
+        bool reached_pause = false;
+        {
+            std::unique_lock lock(state.mutex);
+            reached_pause = state.cv.wait_for(
+                lock, std::chrono::seconds(5), [&state] { return state.reached_pause; }
+            );
+        }
+        if (!reached_pause)
+        {
+            a_guard.ReleaseAndJoin();
+            ADD_FAILURE() << "Thread A never paused during block allocation";
+            return;
+        }
+
+        // Thread B grows to 4, which fits in the already allocated blocks.
+        const auto b_result = vec.resize(4, [] { return 2; });
+        const auto size_after_b = vec.size();
+        const bool has_element_3 = size_after_b > 3;
+        const int element_3 = has_element_3 ? vec[3] : -1;
+
+        a_guard.ReleaseAndJoin();
+
+        EXPECT_TRUE(b_result.has_value());
+        EXPECT_EQ(size_after_b, 4u);
+        if (has_element_3)
+        {
+            EXPECT_EQ(element_3, 2);
+        }
+        EXPECT_FALSE(a_result.has_value());
+        EXPECT_EQ(vec.size(), 4u);
+
+        // The blocks installed by A must not poison later resizes or be leaked.
+        auto c_result = vec.resize(5, [] { return 3; });
+        EXPECT_TRUE(c_result.has_value());
+        EXPECT_EQ(vec.size(), 5u);
+        if (vec.size() >= 5)
+        {
+            EXPECT_EQ(vec[4], 3);
+        }
+    }
+    EXPECT_EQ(state.live_allocations, 0);
 }
 
 TEST(ConcurrentVectorTest, ConcurrentResizeStressTest)

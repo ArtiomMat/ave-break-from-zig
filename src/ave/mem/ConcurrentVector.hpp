@@ -128,7 +128,6 @@ class ConcurrentVector
                 // allocated oldSize + blockSize. Otherwise, the thread has finished
                 // already while we were busy allocating, so just return that.
                 auto [winnerSize, winnerReserve] = m_sizeAndReserve.load(std::memory_order_acquire);
-                winnerSize = winnerSize == oldSize ? oldSize + blockSize : winnerSize;
 
                 if (winnerSize >= wantSize)
                     return {}; // Winner satisfied our needs for sure

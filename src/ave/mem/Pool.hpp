@@ -119,12 +119,10 @@ class Pool : private VoidPool
 
     bool Release(Handle handle)
     {
-        if (VoidPool::Release(handle))
-        {
-            m_slots[handle.bit].Destroy();
-            return true;
-        }
-        return false;
+        if (!VoidPool::Get(handle))
+            return false;
+        m_slots[handle.bit].Destroy();
+        return VoidPool::Release(handle);
     }
 
   private:
